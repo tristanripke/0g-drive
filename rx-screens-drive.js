@@ -6,7 +6,7 @@
   const page = (options) => RX.page({ bar: drive, ...options });
   const first = { folders: [], trash: 0 };
   const firstPage = (options) => page({ sidebar: first, ...options });
-  const emptyDrive = () => RX.empty({ glyph: "folder", text: '<span class="rx-pointer-only">Drop files anywhere to upload.</span><span class="rx-touch-only">Tap Upload to add files.</span>' });
+  const emptyDrive = RX.emptyDrive;
 
   W.define("c-empty", () => firstPage({ bar: { ...drive, typeFilter: { files: [] } }, body: emptyDrive() }));
   const drop = () => `<div class="rx-drop">${RX.empty({ glyph: "upload", text: "Drop to upload to My drive", live: true })}</div>`;
@@ -65,7 +65,7 @@
       file("c2", "nda-harbour-studio.docx", "doc", "48.2 KB", "12/2/2026, 3:20:45 PM"),
     ] },
     Photos: {
-      folders: [["2026", "12 files", "12/12/2026, 9:10:00 AM"]],
+      folders: [["2026", "1 folder · 12 files", "12/12/2026, 9:10:00 AM"]],
       files: [
         ["harbour-at-dusk.jpg", "3.1 MB", "12/13/2026, 6:18:04 PM"], ["harbour-sunrise.jpg", "2.9 MB", "12/13/2026, 6:17:40 PM"], ["pier-lights.jpg", "2.4 MB", "12/13/2026, 6:16:12 PM"],
         ["fishing-boats.jpg", "3.4 MB", "12/12/2026, 5:02:31 PM"], ["lighthouse.jpg", "2.2 MB", "12/12/2026, 4:58:09 PM"], ["old-town-square.jpg", "2.8 MB", "12/11/2026, 1:45:50 PM"],
@@ -74,12 +74,17 @@
         ["birthday-cake.jpg", "2.0 MB", "11/28/2026, 6:05:57 PM"], ["beach-walk.jpg", "2.5 MB", "11/24/2026, 3:33:21 PM"],
       ].map(([name, size, date], index) => photo(`p${index + 1}`, name, size, date, index)),
     },
-    "Photos/2026": { files: [
+    "Photos/2026": { folders: [["Trips", "1 folder", "12/6/2026, 7:40:00 PM"]], files: [
       ["2026-12-advent-market.jpg", "3.2 MB", "12/12/2026, 9:10:00 AM"], ["2026-11-autumn-walk.jpg", "2.6 MB", "11/15/2026, 5:21:44 PM"], ["2026-10-harvest.jpg", "2.9 MB", "10/18/2026, 12:03:27 PM"],
       ["2026-09-first-day.jpg", "2.3 MB", "9/7/2026, 8:12:55 AM"], ["2026-08-sailing.jpg", "3.6 MB", "8/22/2026, 4:47:10 PM"], ["2026-07-lake.jpg", "3.1 MB", "7/19/2026, 6:30:02 PM"],
       ["2026-06-wedding.jpg", "3.8 MB", "6/27/2026, 2:14:39 PM"], ["2026-05-blossom.jpg", "2.4 MB", "5/9/2026, 10:41:18 AM"], ["2026-04-easter.jpg", "2.7 MB", "4/5/2026, 11:26:50 AM"],
       ["2026-03-first-sun.jpg", "2.2 MB", "3/21/2026, 3:05:13 PM"], ["2026-02-snow-day.jpg", "2.8 MB", "2/8/2026, 1:52:31 PM"], ["2026-01-new-year.jpg", "3.0 MB", "1/1/2026, 12:09:47 AM"],
     ].map(([name, size, date], index) => photo(`y${index + 1}`, name, size, date, index)) },
+    "Photos/2026/Trips": { folders: [["Coast", "4 files", "12/6/2026, 7:40:00 PM"]], files: [] },
+    "Photos/2026/Trips/Coast": { files: [
+      ["coast-cliff-path.jpg", "3.4 MB", "12/6/2026, 7:40:00 PM"], ["coast-tide-pools.jpg", "2.8 MB", "12/6/2026, 7:31:12 PM"],
+      ["coast-evening-ferry.jpg", "2.5 MB", "12/5/2026, 6:05:30 PM"], ["coast-beach-huts.jpg", "3.1 MB", "12/5/2026, 4:22:48 PM"],
+    ].map(([name, size, date], index) => photo(`k${index + 1}`, name, size, date, index)) },
     "Taxes 2026": { files: [
       file("x1", "tax-return-2026.pdf", "pdf", "1.2 MB", "12/10/2026, 2:05:33 PM"),
       file("x2", "income-summary.xlsx", "sheet", "64.3 KB", "12/10/2026, 1:58:10 PM"),
@@ -90,25 +95,29 @@
     ] },
   };
   RX.seedFolders = FOLDERS;
-  const folderBar = (path, home) => {
+  const folderBar = (path, { home, phone, crumbMenu }) => {
+    const screenOf = (sub) => (phone && RX.phoneFolderScreen(sub)) || RX.folderScreen(sub);
     const parts = path.split("/");
-    const crumbs = parts.map((name, index) => [name, index < parts.length - 1 ? RX.folderScreen(parts.slice(0, index + 1).join("/")) : undefined]);
-    return { crumbs: [["My drive", home], ...crumbs], actions: RX.driveActions(), view: "list", typeFilter: { files: FOLDERS[path].files } };
+    const crumbs = parts.map((name, index) => [name, index < parts.length - 1 ? screenOf(parts.slice(0, index + 1).join("/")) : undefined]);
+    return { crumbs: [["My drive", home], ...crumbs], crumbMenu, actions: RX.driveActions(), view: "list", typeFilter: { files: FOLDERS[path].files } };
   };
-  const folderPage = (path, { home = "c-list", sidebar = {}, ...options } = {}) => page({
+  const folderPage = (path, { home = "c-list", phone = false, crumbMenu = false, sidebar = {}, ...options } = {}) => page({
     sidebar: { folder: path, ...sidebar },
-    bar: folderBar(path, home),
+    bar: folderBar(path, { home, phone, crumbMenu }),
     body: RX.list({ files: FOLDERS[path].files, folders: FOLDERS[path].folders ?? [], parent: path }),
     ...options,
   });
   for (const path of Object.keys(FOLDERS)) W.define(RX.folderScreen(path), () => folderPage(path));
-  W.define("c-phone-folder", () => folderPage("Photos", { home: "c-phone-list", sidebar: { back: "c-phone-folder" } }));
-  W.define("c-phone-folder-menu", () => folderPage("Photos", { home: "c-phone-list", header: { navOpen: true }, sidebar: { open: true, back: "c-phone-folder" } }));
+  W.define("c-phone-folder", () => folderPage("Photos", { home: "c-phone-list", phone: true, sidebar: { back: "c-phone-folder" } }));
+  W.define("c-phone-folder-menu", () => folderPage("Photos", { home: "c-phone-list", phone: true, header: { navOpen: true }, sidebar: { open: true, back: "c-phone-folder" } }));
+  const COAST = "Photos/2026/Trips/Coast";
+  W.define("c-folder-deep-menu", () => folderPage(COAST, { crumbMenu: true }));
+  W.define("c-folder-deep-phone", () => folderPage(COAST, { home: "c-phone-list", phone: true, sidebar: { back: "c-folder-deep-phone" } }));
+  W.define("c-folder-deep-phone-menu", () => folderPage(COAST, { home: "c-phone-list", phone: true, crumbMenu: true, sidebar: { back: "c-folder-deep-phone" } }));
   W.define("c-phone-row-menu", () => page({ body: RX.list({ files: W.files.slice(0, 5), menuFor: "f1" }) }));
 
   const download = (toast) => page({ body: RX.list(), bottom: RX.toasts([toast]) });
   W.define("c-download", () => download({ text: "Downloading quarterly-report-q3.pdf… 41%", progress: 41 }));
-  W.define("c-download-done", () => download({ text: "Downloaded quarterly-report-q3.pdf" }));
   W.define("c-download-failed", () => download({ text: "Couldn’t download quarterly-report-q3.pdf.", action: "Try again", error: true }));
 
   const results = [W.files[1], W.files[5]];

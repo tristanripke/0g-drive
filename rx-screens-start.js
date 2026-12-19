@@ -8,7 +8,7 @@
   const welcome = () =>
     `<main class="main rx-stage"><section class="hero welcome rx-card" aria-labelledby="welcome-title">${RX.heroIcon()}<h1 id="welcome-title">Your files, for your eyes only.</h1><p class="welcome-sub">Encrypted on your device before upload. Only you and the people you share with can read them, not 0G or its storage nodes.</p><button class="btn primary welcome-cta"${W.go("c-wallet-picker")}>Get started</button><p class="rx-card-foot"><button class="link"${W.go("c-lost")}>Lost access to your wallet?</button></p></section></main>`;
   const start = () => page(welcome());
-  for (const name of ["c-start", "c-start-phone", "c-start-landscape", "c-start-wide"]) W.define(name, start);
+  for (const name of ["c-start", "c-start-phone", "c-start-landscape"]) W.define(name, start);
   W.define("c-wallet-picker", () => page(welcome(), W.modal(`<h2>Choose a wallet</h2><ul class="wallet-list">${[["MetaMask"], ["Rabby"], ["WalletConnect", "Scan with a phone wallet"]].map(([name, hint, last]) => `<li><button class="wallet-option"${W.go("c-sign-in")}><img class="rx-wallet-icon" src="${W.walletIcon(name)}" alt="" width="32" height="32"><span class="wallet-name">${name}${hint ? `<span class="wallet-hint">${hint}</span>` : ""}</span>${last ? '<span class="wallet-last">Last used</span>' : ""}</button></li>`).join("")}</ul><p class="muted small-print">Any of these apps can open your drive with the same wallet account.</p><div class="modal-actions"><button class="btn"${W.go("c-start")}>Cancel</button></div>`, "modal wallet-picker", "Choose a wallet")));
 
   const field = ({ id, name, type = "text", placeholder = "", value = "", mode, error, prefix, visible = false, mono = false }) =>

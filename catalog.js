@@ -2,9 +2,9 @@ window.WebCatalog = [
   { name: "Start", screens: [
     ["start", "Start screen"],
     ["wallet-picker", "Choose a wallet"],
-    ["wallet-picker-first", "Choose a wallet, first visit"],
+    ["wallet-picker-first", "Choose a wallet, first visit", 1280, { under: "wallet-picker" }],
     ["lost-wallet", "Open with the recovery password"],
-    ["start-phone", "Start screen on a phone", 390],
+    ["start-phone", "Start screen on a phone", 390, { variantOf: "start" }],
   ] },
   { name: "Sign in and create the drive", screens: [
     ["sign-in", "Sign in to 0G Storage"],
@@ -24,7 +24,7 @@ window.WebCatalog = [
     ["list", "Files in a list"],
     ["grid", "Files in a grid"],
     ["selection", "Files selected"],
-    ["phone-list", "Files on a phone", 390],
+    ["phone-list", "Files on a phone", 390, { variantOf: "list" }],
     ["phone-menu", "Folders and settings on a phone", 390],
   ] },
   { name: "A file", screens: [
@@ -33,8 +33,8 @@ window.WebCatalog = [
     ["move", "Move to a folder"],
     ["share", "Share: how long the link works"],
     ["share-link", "Share: the link"],
-    ["first-share", "Share, in a first drive"],
-    ["first-share-link", "Share: the link, in a first drive"],
+    ["first-share", "Share, in a first drive", 1280, { under: "share" }],
+    ["first-share-link", "Share: the link, in a first drive", 1280, { under: "share-link" }],
     ["share-view", "Shared file, opened from the link"],
   ] },
   { name: "Trash", screens: [
@@ -51,7 +51,7 @@ window.WebCatalog = [
   ] },
   { name: "Messages and errors", screens: [
     ["toast", "Undo after a change"],
-    ["toast-synced", "Drive up to date"],
+    ["toast-synced", "Drive up to date", 1280, { under: "toast" }],
     ["toast-error", "A change failed"],
     ["read-only", "Opened read-only"],
     ["check-failed", "No answer from 0G Storage"],

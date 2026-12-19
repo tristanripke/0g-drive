@@ -2,7 +2,6 @@
   const W = window.Web;
   const RX = W.rx;
   const HERE = "";
-  const TREE = [HERE, "Contracts", "Photos", "Photos/2026", "Taxes 2026"];
   const DEEPEST = 4;
 
   const parentOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : HERE);
@@ -34,7 +33,7 @@
   };
 
   RX.moveDialog = ({ into, added = [], naming = null, title = "Move “lease-agreement.docx”", paths: basePaths = null, currentPath = HERE, disabledPaths = null } = {}) => {
-    const paths = ordered([...new Set([...(basePaths ? [HERE, ...basePaths] : TREE), ...added])]);
+    const paths = ordered([...new Set([...[HERE, ...(basePaths || RX.folderPaths())], ...added])]);
     const disabledSet = new Set(disabledPaths || [currentPath]);
     const defaultInto = into !== undefined && paths.includes(into) && !disabledSet.has(into)
       ? into

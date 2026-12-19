@@ -224,6 +224,7 @@ html.window #root > .app { min-height: 100%; }
   font-size: var(--panel-head-fs); line-height: var(--panel-head-lh); text-transform: uppercase; color: var(--panel-head);
 }
 .review-controls > h2:first-child, .review-list > h2:first-child { margin-top: 0; }
+.review-hint { margin: 0; color: var(--panel-text); }
 .review-switch { display: flex; flex-wrap: wrap; gap: var(--panel-switch-gap); }
 .review-states { display: grid; gap: var(--panel-list-gap); }
 .review-panel button {

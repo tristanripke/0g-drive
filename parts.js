@@ -43,11 +43,12 @@
     image: ["#14b8a6", "#ffffff", "M4 18l5-6 4 4 3-3 4 5M15.5 7.5a1.5 1.5 0 1 0 .01 0"],
     audio: ["#ec4899", "#ffffff", "M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"],
   };
+  const softSquare = (paint, glyph, className, attrs = "") =>
+    `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"${attrs}><rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="${paint}" fill-opacity="0.18"/><g transform="translate(4.8 4.8) scale(0.6)"><path d="${glyph}" fill="none" stroke="${paint}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+  W.iconBadge = (name, className = "ficon") => softSquare("currentColor", PATHS[name], className);
   W.fileIcon = (file, large) => {
     const [color, ink, glyph] = FAMILIES[file.family];
-    if (!large) {
-      return `<svg class="ficon" viewBox="0 0 24 24" aria-hidden="true" data-family="${file.family}"><rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="${color}" fill-opacity="0.18"/><g transform="translate(4.8 4.8) scale(0.6)"><path d="${glyph}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
-    }
+    if (!large) return softSquare(color, glyph, "ficon", ` data-family="${file.family}"`);
     const label = (file.name.split(".").pop() || "file").slice(0, 4).toUpperCase();
     return `<svg class="ficon" viewBox="0 0 40 48" aria-hidden="true" data-family="${file.family}" data-label="${label}"><path d="M7 2h19l10 10v32a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-width="1.6" stroke-linejoin="round"/><path d="M26 2v8a2 2 0 0 0 2 2h8" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round"/><g transform="translate(12.5 11) scale(0.625)"><path d="${glyph}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="5" y="32" width="31" height="11" rx="2" fill="${color}"/><text x="20.5" y="40.3" text-anchor="middle" font-size="${label.length > 3 ? 6.6 : 8.4}" font-weight="700" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" letter-spacing="${label.length > 3 ? 0 : 0.3}" fill="${ink}">${label}</text></svg>`;
   };

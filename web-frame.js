@@ -6,8 +6,12 @@
   const inShell = W.query.has("shell");
   const catalogs = [window.WebCatalog, window.RxCatalog];
   const entries = catalogs.flat().flatMap((row) => row.screens);
+  const placementOf = (entry) => entry.find((item, index) => index > 0 && item !== null && typeof item === "object") || {};
+  const placements = new Map(entries.map((entry) => [entry[0], placementOf(entry)]));
+  const isListed = (state) => !placements.get(state)?.variantOf && !placements.get(state)?.under;
+  const listedEntryOf = (state) => placements.get(state)?.variantOf || placements.get(state)?.under || state;
   const PHONE_WIDTH = 430;
-  const MIN_HEIGHT = { 1280: 860, 1024: 768, 800: 700, 390: 844, 320: 640, 430: 932, 844: 390, 1920: 1080 };
+  const MIN_HEIGHT = { 1280: 860, 1024: 768, 800: 700, 390: 844, 320: 640, 844: 390, 1920: 1080 };
   let current = null;
   let currentArgs;
   let menuOpener = null;
@@ -269,6 +273,8 @@
         { path: "Contracts", modified: "12/14/2026, 9:41:12 AM" },
         { path: "Photos", modified: "12/13/2026, 6:18:04 PM" },
         { path: "Photos/2026", modified: "12/12/2026, 9:10:00 AM" },
+        { path: "Photos/2026/Trips", modified: "12/6/2026, 7:40:00 PM" },
+        { path: "Photos/2026/Trips/Coast", modified: "12/6/2026, 7:40:00 PM" },
         { path: "Taxes 2026", modified: "12/10/2026, 2:05:33 PM" },
       ],
       files,
@@ -299,6 +305,7 @@
       searchOpen: false,
       navOpen: false,
       expandedFolders: new Set(),
+      driveTreeOpen: true,
       menu: null,
       modal: null,
       toast: null,
@@ -319,16 +326,18 @@
 
   const LIVE_ENTRY_STATES = new Set([
     "c-list", "c-list-medium", "c-list-narrow", "c-phone-list", "c-grid", "c-grid-phone",
-    "c-folder-contracts", "c-folder-photos", "c-folder-photos-2026", "c-folder-taxes",
+    "c-folder-contracts", "c-folder-photos", "c-folder-photos-2026", "c-folder-trips", "c-folder-deep", "c-folder-deep-phone", "c-folder-taxes",
     "c-phone-folder", "c-phone-menu", "c-phone-folder-menu",
     "c-trash", "c-trash-phone", "c-trash-grid", "c-trash-grid-phone", "c-trash-selected", "c-trash-selected-phone",
-    "c-tags", "c-activity", "c-settings", "c-settings-800", "c-settings-phone", "c-settings-phone-320", "c-settings-phone-430",
+    "c-tags", "c-activity", "c-settings", "c-settings-800", "c-settings-phone", "c-settings-phone-320",
     "c-ask", "c-ask-empty", "c-ask-setup", "c-ask-source",
     "c-new-folder", "c-move", "c-rename-ok", "c-rename-folder", "c-folder-trash",
     "c-add-tag", "c-selection", "c-selection-narrow", "c-grid-selected",
     "c-search", "c-search-grid", "c-search-phone", "c-search-empty",
     "c-preview", "c-share", "c-add-funds", "c-delete", "c-empty-trash", "c-password",
   ]);
+
+  const LIVE_FOLDER_STATES = { "c-folder-photos-2026": "Photos/2026", "c-folder-trips": "Photos/2026/Trips", "c-folder-deep": "Photos/2026/Trips/Coast", "c-folder-deep-phone": "Photos/2026/Trips/Coast" };
 
   function seedSessionFor(state) {
     if (!session) session = createSession();
@@ -348,8 +357,9 @@
       session.view = "drive"; session.folder = "Contracts"; clearSelection();
     } else if (state === "c-folder-photos" || state === "c-phone-folder") {
       session.view = "drive"; session.folder = "Photos"; clearSelection();
-    } else if (state === "c-folder-photos-2026") {
-      session.view = "drive"; session.folder = "Photos/2026"; session.expandedFolders.add("Photos"); clearSelection();
+    } else if (state === "c-folder-photos-2026" || state === "c-folder-trips" || state === "c-folder-deep" || state === "c-folder-deep-phone") {
+      session.view = "drive"; session.folder = LIVE_FOLDER_STATES[state]; clearSelection();
+      for (const path of W.rx.ancestorsOf(session.folder)) session.expandedFolders.add(path);
     } else if (state === "c-folder-taxes") {
       session.view = "drive"; session.folder = "Taxes 2026"; clearSelection();
     } else if (state === "c-phone-menu") {
@@ -414,7 +424,7 @@
 
   function addActivity(icon, text, { failed = false, more = "" } = {}) {
     if (!session) return;
-    session.activity.unshift({ icon, text, failed, more, time: nowTime() });
+    session.activity.unshift({ ...W.rx.activityToday, icon, text, failed, more, time: nowTime() });
   }
 
   function folderMeta(path) {
@@ -703,6 +713,7 @@
       open: session.navOpen,
       tree: session.folders.map((f) => f.path),
       expanded: session.expandedFolders,
+      treeOpen: session.driveTreeOpen,
     };
     const header = {
       pills: [{ text: "Testnet" }],
@@ -775,7 +786,7 @@
       const list = session.failuresOnly ? session.activity.filter((e) => e.failed) : session.activity;
       bar = { crumbs: [["Activity"]], actions: `${hasFailed ? RX.check("Failures only", { text: "Failures only", checked: session.failuresOnly, attrs: 'data-action="failures-only"' }) : ""}<button class="btn small" data-action="check-now">${W.icon("sync")}Check now</button>` };
       body = list.length
-        ? `<ul class="rx-activity">${list.map((entry) => `<li class="${entry.failed ? "failed" : ""}">${W.icon(entry.icon)}<div><p>${entry.text}</p>${entry.more ? `<p class="muted">${entry.more}</p>` : ""}</div><time>${entry.time}</time></li>`).join("")}</ul>`
+        ? RX.activity(list)
         : RX.empty({ glyph: "activity", text: session.failuresOnly ? "No failed activity." : "Uploads, moves, and shared links will appear here." });
     } else if (session.view === "settings") {
       bar = { crumbs: [["Settings"]] };
@@ -807,7 +818,7 @@
           })
         : "";
       if (!shownFolders.length && !curFiles.length) {
-        body = emptyFilterHtml || RX.empty({ glyph: "folder", text: session.folder ? "This folder is empty." : '<span class="rx-pointer-only">Drop files anywhere to upload.</span><span class="rx-touch-only">Tap Upload to add files.</span>' });
+        body = emptyFilterHtml || (session.folder ? RX.empty({ glyph: "folder", text: "This folder is empty." }) : RX.emptyDrive());
       } else {
         body = session.layout === "grid"
           ? RX.grid({ files: curFiles, folders: shownFolders, selected: selectedArr, menuFor, parent: session.folder, selectAllState: selectAllStateOf(curFiles), fileMenuItems: LIVE_FILE_MENU, emptyFiles: emptyFilterHtml })
@@ -1291,7 +1302,7 @@
     renderLive();
   }
 
-  function triggerSimulatedUpload() {
+  function triggerSimulatedUpload({ focus = null } = {}) {
     const sample = UPLOAD_SAMPLES[session.uploadSeq % UPLOAD_SAMPLES.length];
     session.uploadSeq++;
     const dest = session.view === "drive" ? session.folder : "";
@@ -1316,7 +1327,7 @@
     const rows = [...prevRows, { name, state: "done" }];
     session.drawer = { head: `${rows.length} of ${rows.length} uploaded`, rows, open: true };
     addActivity("check", `<b>${W.esc(name)}</b> uploaded to ${W.esc(nameOf(dest))}.`);
-    renderLive();
+    renderLive({ focus });
   }
 
   function downloadFiles(ids) {
@@ -1414,7 +1425,9 @@
 
   function navigate(state, args) {
     if (liveEnabled && LIVE_ENTRY_STATES.has(state)) {
+      const from = W.focus.place(root, document.activeElement);
       seedSessionFor(state);
+      if (session.modal) modalOpener = from;
       renderLive();
       return;
     }
@@ -1632,6 +1645,50 @@
     }
   }
 
+  function setDriveTreeOpen(caret, open) {
+    caret.setAttribute("aria-expanded", String(open));
+    caret.setAttribute("aria-label", W.rx.driveTreeLabel(open));
+    document.getElementById(caret.getAttribute("aria-controls"))?.classList.toggle("rx-folded", !open);
+    if (liveActive()) session.driveTreeOpen = open;
+  }
+
+  function showDrive() {
+    session.menu = null;
+    if (session.view === "drive") return;
+    session.view = "drive";
+    session.searchQuery = "";
+    session.searchOpen = false;
+    session.typeFilter = new Set();
+    session.typeMenuOpen = false;
+    clearSelection();
+  }
+
+  function startNewFolder() {
+    showDrive();
+    openLiveModal({ type: "new-folder" });
+  }
+
+  function startUpload() {
+    showDrive();
+    triggerSimulatedUpload({ focus: ".sidebar .rx-new" });
+  }
+
+  function handlePlacesClick(event) {
+    const t = event.target;
+    const caret = t.closest(".rx-drive-caret");
+    if (caret) {
+      event.preventDefault();
+      setDriveTreeOpen(caret, caret.getAttribute("aria-expanded") !== "true");
+      return true;
+    }
+    const item = t.closest('.rx-new-menu [role="menuitem"]');
+    if (!item || !liveActive()) return false;
+    event.preventDefault();
+    if (item.dataset.new === "folder") startNewFolder();
+    else startUpload();
+    return true;
+  }
+
   function setTypeMenuOpen(wrap, open) {
     const btn = wrap?.querySelector(".rx-type-trigger");
     const backdrop = wrap?.querySelector(".rx-type-backdrop");
@@ -1798,8 +1855,41 @@
 
   const behave = (kind, event) => (W.behaviours || []).some((behaviour) => behaviour[kind]?.(event));
 
+  let treeLabelPress = null;
+
+  function foldableAt(target) {
+    const label = target.closest(".tree-label[data-folder-path]");
+    if (label) {
+      const path = label.dataset.folderPath;
+      return {
+        key: `folder:${path}`,
+        expanded: () => session.expandedFolders.has(path),
+        foldable: () => session.folders.some((f) => parentOf(f.path) === path),
+        expand: (open) => (open ? session.expandedFolders.add(path) : session.expandedFolders.delete(path)),
+      };
+    }
+    if (target.closest(".sidebar .rx-nav-row:has(.rx-drive-caret) > .nav-item")) {
+      return { key: "drive", expanded: () => session.driveTreeOpen, foldable: () => true, expand: (open) => { session.driveTreeOpen = open; } };
+    }
+    return null;
+  }
+
+  function toggleTreeFolderOnDoubleClick(event) {
+    const foldable = foldableAt(event.target);
+    if (!foldable) return;
+    if (event.detail <= 1) {
+      treeLabelPress = { key: foldable.key, expanded: foldable.expanded() };
+      return;
+    }
+    const press = treeLabelPress;
+    treeLabelPress = null;
+    if (event.detail !== 2 || press?.key !== foldable.key || !foldable.foldable()) return;
+    foldable.expand(!press.expanded);
+  }
+
   function handleLiveClick(event) {
     if (!liveActive()) return false;
+    toggleTreeFolderOnDoubleClick(event);
     const t = event.target;
     const treeToggle = t.closest(".tree-caret[data-tree-toggle]");
     if (treeToggle) {
@@ -1893,7 +1983,7 @@
     if (t.closest(".rx-ask-close, .rx-ask-scrim")) {
       event.preventDefault();
       session.ask.open = false;
-      renderLive();
+      renderLive({ focus: ".header .rx-ask" });
       return true;
     }
     if (t.closest(".rx-ask") || t.closest('.sidebar .nav-item[data-go="c-ask"]')) {
@@ -2159,7 +2249,7 @@
     if (t.closest(".nav-backdrop") || t.closest('.rx-nav-head [aria-label="Close navigation"]')) {
       event.preventDefault();
       session.navOpen = false;
-      renderLive();
+      renderLive({ focus: ".nav-toggle" });
       return true;
     }
     const menuItem = t.closest('.rx-menu button[role="menuitem"]');
@@ -2272,7 +2362,7 @@
       return true;
     }
     const folderEl = t.closest("[data-folder-path]");
-    if (folderEl && (folderEl.matches(".folder-open, .tree-label, .crumb, .link.in-text") || t.closest(".folder-open, .tree-label, .crumb"))) {
+    if (folderEl && (folderEl.matches(".folder-open, .tree-label, .crumb, .crumb-menu [role=\"menuitem\"], .link.in-text") || t.closest(".folder-open, .tree-label, .crumb"))) {
       event.preventDefault();
       openFolder(folderEl.dataset.folderPath);
       return true;
@@ -2311,6 +2401,7 @@
 
   root.addEventListener("click", (event) => {
     if (behave("click", event)) return;
+    if (handlePlacesClick(event)) return;
     if (handleLiveClick(event)) return;
     const treeCaret = event.target.closest(".tree-caret[aria-controls]");
     if (treeCaret) {
@@ -2318,7 +2409,7 @@
       const group = document.getElementById(treeCaret.getAttribute("aria-controls"));
       const expanded = treeCaret.getAttribute("aria-expanded") === "true";
       treeCaret.setAttribute("aria-expanded", String(!expanded));
-      treeCaret.setAttribute("aria-label", expanded ? "Expand Photos" : "Collapse Photos");
+      treeCaret.setAttribute("aria-label", treeCaret.getAttribute("aria-label").replace(/^\S+/, expanded ? "Expand" : "Collapse"));
       treeCaret.querySelector(".tree-chevron")?.classList.toggle("open", !expanded);
       if (group) group.hidden = expanded;
       return;
@@ -2487,6 +2578,7 @@
   });
   document.addEventListener("click", (event) => {
     if (event.composedPath().includes(root)) return;
+    W.closeMenuButtons();
     closeSelects();
     closeTypeMenus();
     closeAskMenus();
@@ -2714,14 +2806,18 @@
         if (session.navOpen) {
           event.preventDefault();
           session.navOpen = false;
-          renderLive();
+          renderLive({ focus: ".nav-toggle" });
           return;
         }
         if (session.ask.open) {
           event.preventDefault();
-          if (session.ask.mode === "source") session.ask.mode = "chat";
-          else session.ask.open = false;
-          renderLive();
+          if (session.ask.mode === "source") {
+            session.ask.mode = "chat";
+            renderLive();
+          } else {
+            session.ask.open = false;
+            renderLive({ focus: ".header .rx-ask" });
+          }
           return;
         }
         return;
@@ -2852,55 +2948,7 @@
     '<svg width="15" height="11" viewBox="0 0 15 11" fill="currentColor" aria-hidden="true"><path d="M7.5 11 0 3.4C2 1.3 4.6 0 7.5 0S13 1.3 15 3.4L7.5 11z"/></svg>' +
     '<svg width="25" height="12" viewBox="0 0 25 12" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" opacity=".5"/></svg>';
   const DEVICE_SIZE = { phone: [406, 860], tablet: [844, 1204] };
-  const VARIANT_ALIAS = {
-    "c-start-wide": "c-start",
-    "c-start-phone": "c-start",
-    "c-start-landscape": "c-start",
-    "c-sign-in-phone": "c-sign-in",
-    "c-sign-in-landscape": "c-sign-in",
-    "c-sign-in-error-phone": "c-sign-in-error",
-    "c-funds-phone": "c-funds",
-    "c-key-file-phone": "c-key-file",
-    "c-lost-phone": "c-lost",
-    "c-share-view-phone": "c-share-view",
-    "c-share-ended-phone": "c-share-ended",
-    "c-share-old-phone": "c-share-old",
-    "c-share-unread-phone": "c-share-unread",
-    "c-share-view-long-phone": "c-share-view-long",
-    "c-drag-phone": "c-drag",
-    "c-uploading-phone": "c-uploading",
-    "c-uploading-closed-phone": "c-uploading-closed",
-    "c-upload-failed-phone": "c-upload-failed",
-    "c-busy-bottom-medium": "c-busy-bottom",
-    "c-busy-bottom-phone": "c-busy-bottom",
-    "c-list-medium": "c-list",
-    "c-list-narrow": "c-list",
-    "c-menu-narrow": "c-menu",
-    "c-phone-list": "c-list",
-    "c-phone-row-menu": "c-menu",
-    "c-grid-phone": "c-grid",
-    "c-selection-narrow": "c-selection",
-    "c-search-phone": "c-search",
-    "c-trash-phone": "c-trash",
-    "c-trash-grid-phone": "c-trash-grid",
-    "c-trash-selected-phone": "c-trash-selected",
-    "c-settings-800": "c-settings",
-    "c-settings-phone": "c-settings",
-    "c-settings-phone-320": "c-settings",
-    "c-settings-phone-430": "c-settings",
-    "c-read-only-phone": "c-read-only",
-    "c-read-only-closed-phone": "c-read-only-closed",
-    "c-stopped-phone": "c-stopped",
-    "c-stopped-closed-phone": "c-stopped-closed",
-    "c-low-phone": "c-low",
-    "start-phone": "start",
-    "phone-list": "list",
-  };
-  const CLEAN_TITLES = {
-    "c-list": "Files in a list",
-    "c-phone-menu": "Places drawer open",
-    "c-phone-folder": "Inside a folder",
-  };
+  const LIST_HINT = "Open My drive and click through: every view, menu and dialog works.";
 
   function reviewShell() {
     const params = new URLSearchParams(location.search);
@@ -2910,19 +2958,24 @@
     let currentLook = W.look === "upstream" ? "upstream" : "reimagined";
     const inferViewport = (name) => {
       const w = widthOf(name);
-      if (w <= 430 || name.endsWith("-phone")) return "phone";
+      if (w <= PHONE_WIDTH || name.endsWith("-phone")) return "phone";
       if (w === 800) return "tablet";
       return "desktop";
     };
     let explicitViewport = ["desktop", "tablet", "phone"].includes(params.get("viewport"));
     let viewport = explicitViewport ? params.get("viewport") : inferViewport(rawState);
-    let state = VARIANT_ALIAS[rawState] || rawState;
+    let state = placements.get(rawState)?.variantOf || rawState;
     if (currentLook === "reimagined" && !isReimagined(state)) state = "c-start";
     if (currentLook === "upstream" && isReimagined(state)) state = "start";
     let theme = html.dataset.theme === "light" ? "light" : "dark";
     let currentIcon = params.get("icon") === "zero-gravity" ? "zero-gravity" : "into-the-cloud";
+    const layoutValues = Object.fromEntries(Object.entries(window.WebLayouts).map(([key, { values, fallback }]) => [key, values.includes(params.get(key)) ? params.get(key) : fallback]));
+    const setLayouts = (query) => {
+      for (const [key, value] of Object.entries(layoutValues)) if (value !== window.WebLayouts[key].fallback) query.set(key, value);
+    };
     if (window.matchMedia("(max-width: 760px)").matches) {
       const direct = new URLSearchParams({ look: currentLook === "upstream" ? "upstream" : "0g-ai", theme, tint: "hint", state });
+      setLayouts(direct);
       location.replace(`${location.pathname}?capture&shell&${direct.toString()}`);
       return;
     }
@@ -2949,6 +3002,7 @@
       next.set("look", currentLook === "upstream" ? "upstream" : "0g-ai");
       next.set("theme", theme);
       if (currentLook === "reimagined") next.set("icon", currentIcon);
+      if (currentLook === "reimagined") setLayouts(next);
       if (explicitViewport || viewport !== "desktop") next.set("viewport", viewport);
       next.set("state", state);
       history.replaceState(null, "", `?${next.toString()}`);
@@ -2959,6 +3013,7 @@
       inner.set("theme", theme);
       inner.set("tint", "hint");
       if (currentLook === "reimagined") inner.set("icon", currentIcon);
+      if (currentLook === "reimagined") setLayouts(inner);
       if (viewport === "phone" || viewport === "tablet") inner.set("framed", "1");
       inner.set("state", state);
       return `${location.pathname}?capture&shell&${inner.toString()}`;
@@ -3020,28 +3075,33 @@
     screenList.className = "review-list";
 
     const mark = () => {
-      const active = VARIANT_ALIAS[state] || state;
+      const active = listedEntryOf(state);
       for (const element of screenList.querySelectorAll("button")) element.classList.toggle("on", element.dataset.state === active);
       syncUrl();
     };
     const choose = (next) => {
       state = next;
+      if (widthOf(next) <= PHONE_WIDTH && viewport !== "phone") {
+        viewport = "phone";
+        applyViewport();
+      }
       frame.src = frameSource();
       mark();
     };
     const renderScreenList = () => {
       const savedScroll = screenList.scrollTop;
-      const sections = currentLook === "reimagined"
-        ? [["", window.RxCatalog]]
-        : [["", window.WebCatalog]];
+      const catalog = currentLook === "reimagined" ? window.RxCatalog : window.WebCatalog;
       const nodes = [];
-      for (const [prefix, catalog] of sections) {
-        for (const row of catalog) {
-          const filtered = row.screens.filter(([value]) => !VARIANT_ALIAS[value]);
-          if (!filtered.length) continue;
-          const sectionTitle = row.name === "Files on a phone" ? "Mobile overlays" : row.name;
-          nodes.push(...group(prefix + sectionTitle, "review-states", filtered.map(([value, title]) => button(CLEAN_TITLES[value] || title, false, () => choose(value), { state: value }))));
-        }
+      if (currentLook === "reimagined") {
+        const hint = document.createElement("p");
+        hint.className = "review-hint";
+        hint.textContent = LIST_HINT;
+        nodes.push(hint);
+      }
+      for (const row of catalog) {
+        const listed = row.screens.filter(([value]) => isListed(value));
+        if (!listed.length) continue;
+        nodes.push(...group(row.name, "review-states", listed.map(([value, title]) => button(title, false, () => choose(value), { state: value }))));
       }
       screenList.replaceChildren(...nodes);
       screenList.scrollTop = savedScroll;

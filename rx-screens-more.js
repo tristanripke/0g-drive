@@ -64,29 +64,39 @@
   const pills = { readOnly: { text: "Read-only", icon: "wallet", tone: "warn", go: "c-read-only" }, paused: { text: "Uploads paused", icon: "paused", tone: "warn", go: "c-stopped" }, low: { text: "Low balance", icon: "alert", tone: "warn", go: "c-low" }, testnet: { text: "Testnet" } };
   const notice = (text, action, closeTo) => `<div class="rx-notice warn" role="status">${W.icon("alert")}<p id="state-notice">${text}</p>${action ? `<span class="rx-notice-action">${action}</span>` : ""}<button class="btn small ghost icon-only rx-notice-close" aria-label="Hide this notice" title="Hide this notice"${W.go(closeTo)}>${W.icon("close")}</button></div>`;
   const upOff = (described) => RX.driveActions(`<button class="btn small rx-off rx-upload" aria-disabled="true" aria-describedby="${described}" aria-label="Upload">${RX.icons.upload}<span class="label">Upload</span></button>`);
-  const readOnly = () => RX.page({ header: { pills: [pills.readOnly, pills.testnet] }, notice: notice("Opened with a recovery password. Connect your wallet to upload or edit files.", `<button class="btn small"${W.go("c-start")}>Connect wallet</button>`, "c-read-only-closed"), bar: { ...drive, actions: "" }, body: RX.list({ readOnly: true }) });
-  const readOnlyClosed = () => RX.page({ header: { pills: [pills.readOnly, pills.testnet] }, bar: { ...drive, place: "Connect your wallet to upload or edit files.", actions: "" }, body: RX.list({ readOnly: true }) });
-  const stopped = () => RX.page({ header: { pills: [pills.paused, pills.testnet] }, notice: notice("Your 0G Storage account has run out of funds.", `<button class="btn primary small"${W.go("c-add-funds")}>Add funds</button>`, "c-stopped-closed"), bar: { ...drive, actions: upOff("state-notice") }, body: RX.list() });
-  const stoppedClosed = () => RX.page({ header: { pills: [pills.paused, pills.testnet] }, bar: { ...drive, place: "Add funds to upload.", placeId: "upload-off", actions: upOff("upload-off") }, body: RX.list() });
+  const readOnlySidebar = { create: false, settings: "c-settings-read-only" };
+  const readOnly = () => RX.page({ header: { pills: [pills.readOnly, pills.testnet] }, notice: notice("Opened with a recovery password. Connect your wallet to upload or edit files.", `<button class="btn small"${W.go("c-start")}>Connect wallet</button>`, "c-read-only-closed"), sidebar: readOnlySidebar, bar: { ...drive, actions: "" }, body: RX.list({ readOnly: true }) });
+  const readOnlyClosed = () => RX.page({ header: { pills: [pills.readOnly, pills.testnet] }, sidebar: readOnlySidebar, bar: { ...drive, place: "Connect your wallet to upload or edit files.", actions: "" }, body: RX.list({ readOnly: true }) });
+  const stopped = () => RX.page({ header: { pills: [pills.paused, pills.testnet] }, notice: notice("Your 0G Storage account has run out of funds.", `<button class="btn primary small"${W.go("c-add-funds")}>Add funds</button>`, "c-stopped-closed"), sidebar: { uploadOff: "state-notice" }, bar: { ...drive, actions: upOff("state-notice") }, body: RX.list() });
+  const stoppedClosed = () => RX.page({ header: { pills: [pills.paused, pills.testnet] }, sidebar: { uploadOff: "upload-off" }, bar: { ...drive, place: "Add funds to upload.", placeId: "upload-off", actions: upOff("upload-off") }, body: RX.list() });
   const low = () => RX.page({ header: { pills: [pills.low, pills.testnet] }, notice: notice("Your balance will last about 3 days at current usage.", `<button class="btn small"${W.go("c-add-funds")}>Add funds</button>`, "c-low-closed"), body: RX.list(), bar: drive });
   for (const [name, render] of [["c-read-only", readOnly], ["c-read-only-closed", readOnlyClosed], ["c-stopped", stopped], ["c-stopped-closed", stoppedClosed], ["c-low", low]]) {
     W.define(name, render);
     W.define(`${name}-phone`, render);
   }
   W.define("c-low-closed", () => RX.page({ header: { pills: [pills.low, pills.testnet] }, body: RX.list(), bar: drive }));
-  W.define("c-stopped-budget", () => RX.page({ header: { pills: [pills.paused, pills.testnet] }, notice: notice("Your 0G Storage account reached its spending limit until 12/20/2026, 9:00 AM. Uploads resume when the limit resets or the account owner raises it.", "", "c-stopped-closed"), bar: { ...drive, actions: upOff("state-notice") }, body: RX.list() }));
+  W.define("c-stopped-budget", () => RX.page({ header: { pills: [pills.paused, pills.testnet] }, notice: notice("Your 0G Storage account reached its spending limit until 12/20/2026, 9:00 AM. Uploads resume when the limit resets or the account owner raises it.", "", "c-stopped-closed"), sidebar: { uploadOff: "state-notice" }, bar: { ...drive, actions: upOff("state-notice") }, body: RX.list() }));
 
+  RX.activityToday = { day: "Today", date: "2026-12-17" };
+  const yesterday = { day: "Yesterday", date: "2026-12-16" };
+  const earlier = { day: "12/15/2026", date: "2026-12-15" };
   const entries = [
-    { icon: "alert", failed: true, text: "<b>site-backup.zip</b> failed to upload: not enough funds in your 0G Storage account.", more: `<button class="link"${W.go("c-add-funds")}>Add funds</button>, then try uploading again.`, time: "10:06 AM" },
-    { icon: "check", text: "<b>quarterly-report-q3.pdf</b> uploaded to My drive.", time: "10:05 AM" },
-    { icon: "share", text: `Share link created for <b>quarterly-report-q3.pdf</b>. Expires on ${ENDS}.`, time: "9:52 AM" },
-    { icon: "move", text: "<b>notes.md</b> moved to Contracts.", time: "9:47 AM" },
-    { icon: "sync", text: "Synced changes from another device.", time: "9:40 AM" },
+    { ...RX.activityToday, icon: "alert", failed: true, text: "<b>site-backup.zip</b> failed to upload: not enough funds in your 0G Storage account.", more: `<button class="link"${W.go("c-add-funds")}>Add funds</button>, then try uploading again.`, time: "10:06 AM" },
+    { ...RX.activityToday, icon: "check", text: "<b>quarterly-report-q3.pdf</b> uploaded to My drive.", time: "10:05 AM" },
+    { ...RX.activityToday, icon: "share", text: `Share link created for <b>quarterly-report-q3.pdf</b>. Expires on ${ENDS}.`, time: "9:52 AM" },
+    { ...RX.activityToday, icon: "move", text: "<b>notes.md</b> moved to Contracts.", time: "9:47 AM" },
+    { ...RX.activityToday, icon: "sync", text: "Synced changes from another device.", time: "9:40 AM" },
+    { ...yesterday, icon: "check", text: "<b>lease-agreement.docx</b> uploaded to Contracts.", time: "4:12 PM" },
+    { ...yesterday, icon: "rename", text: "Renamed <b>draft-budget.xlsx</b> to <b>budget-2027.xlsx</b>.", time: "4:08 PM" },
+    { ...yesterday, icon: "folderPlus", text: "Created folder <b>Taxes 2026</b>.", time: "2:05 PM" },
+    { ...yesterday, icon: "trash", text: "<b>old-draft.docx</b> moved to trash.", time: "11:30 AM" },
+    { ...earlier, icon: "restore", text: "Restored <b>team-offsite.pptx</b> from trash.", time: "3:20 PM" },
+    { ...earlier, icon: "share", text: "Share link created for <b>harbour-at-dusk.jpg</b>. Expires on 12/22/2026, 10:58 AM.", time: "10:58 AM" },
+    { ...earlier, icon: "tag", text: "Tagged 2 files with Contracts.", time: "9:15 AM" },
   ];
   RX.seedActivity = entries;
-  const activity = (list) => `<ul class="rx-activity">${list.map((entry) => `<li class="${entry.failed ? "failed" : ""}">${W.icon(entry.icon)}<div><p>${entry.text}</p>${entry.more ? `<p class="muted">${entry.more}</p>` : ""}</div><time>${entry.time}</time></li>`).join("")}</ul>`;
   const activityBar = (failed) => ({ crumbs: [["Activity"]], actions: `${failed ? RX.check("Failures only", { text: "Failures only" }) : ""}<button class="btn small">${W.icon("sync")}Check now</button>` });
-  W.define("c-activity", () => RX.page({ sidebar: { view: "activity", attention: 1 }, bar: activityBar(true), body: activity(entries) }));
+  for (const name of ["c-activity", "c-activity-phone"]) W.define(name, () => RX.page({ sidebar: { view: "activity", attention: 1 }, bar: activityBar(true), body: RX.activity(entries) }));
   W.define("c-activity-empty", () => RX.page({ sidebar: { view: "activity" }, bar: activityBar(false), body: RX.empty({ glyph: "activity", text: "Uploads, moves, and shared links will appear here." }) }));
 
   const ok = (text) => `<span class="sec-ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${text}</span>`;
@@ -117,14 +127,14 @@
   const settingsPage = (body, options = {}) => RX.page({ sidebar: { view: "settings" }, bar: { crumbs: [["Settings"]] }, body, ...options });
   for (const name of ["c-settings", "c-settings-800"]) W.define(name, () => settingsPage(settings()));
   W.define("c-settings-network", () => settingsPage(settings("network")));
-  for (const name of ["c-settings-phone", "c-settings-phone-320", "c-settings-phone-430"]) W.define(name, () => settingsPage(settings(null, "ana.maria.rodrigues-fernandes@example.com")));
+  for (const name of ["c-settings-phone", "c-settings-phone-320"]) W.define(name, () => settingsPage(settings(null, "ana.maria.rodrigues-fernandes@example.com")));
   W.define("c-copied", () => settingsPage(settings(), { bottom: RX.toasts([{ text: "Account ID copied" }]) }));
   W.define("c-copied-wallet", () => settingsPage(settings(), { bottom: RX.toasts([{ text: "Wallet address copied" }]) }));
   W.define("c-settings-read-only", () => settingsPage(`<div class="rx-settings">${section("account", "Account and funds", "", [
     row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small" aria-label="Copy account ID"${W.go("c-copied")}>${labelPair("Copy account ID", "Copy ID")}</button>`),
     row("This drive", '<span class="muted">Removes the drive key from this device.</span>', `<button class="btn small"${W.go("c-start")}>Close this drive</button>`),
     row("Delete everything", '<span class="muted">Permanently deletes all files in this account and stops storage charges. This cannot be undone.</span>', `<button class="btn small danger"${W.go("c-lost-delete")}>Delete everything…</button>`),
-  ])}${section("security", "Security and recovery", "", [row("Key file", '<span class="muted">Anyone with this file can read all your files. Store it offline.</span>', '<button class="btn small">Export</button>')])}${section("search", "Search and on-device AI", "", [`<div class="rx-row rx-row-toggle"><div class="rx-row-info"><dt>${RX.check("Smart search and organize", { text: "Smart search and organize" })}</dt><dd class="muted">When off, search matches file names only. When on, downloads about 250 MB of models once and runs them on this device.</dd></div></div>`])}${appearance()}${network()}</div>`, { header: { pills: [pills.readOnly, pills.testnet] } }));
+  ])}${section("security", "Security and recovery", "", [row("Key file", '<span class="muted">Anyone with this file can read all your files. Store it offline.</span>', '<button class="btn small">Export</button>')])}${section("search", "Search and on-device AI", "", [`<div class="rx-row rx-row-toggle"><div class="rx-row-info"><dt>${RX.check("Smart search and organize", { text: "Smart search and organize" })}</dt><dd class="muted">When off, search matches file names only. When on, downloads about 250 MB of models once and runs them on this device.</dd></div></div>`])}${appearance()}${network()}</div>`, { header: { pills: [pills.readOnly, pills.testnet] }, sidebar: { ...readOnlySidebar, view: "settings" } }));
   W.define("c-password", () => settingsPage(settings(), { overlay: `<div class="modal-backdrop"><form class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-title"><h2 id="pw-title">Set a recovery password</h2><p class="muted">Opens your drive in read-only mode if you lose your wallet. Because anyone can try to guess it and no one can reset it, use several unrelated words.</p><div class="rx-field"><label class="rx-field-label" for="pw-new">New password (at least 12 characters)</label><input class="key-input wide rx-text" id="pw-new" type="password"></div><div class="rx-field"><label class="rx-field-label" for="pw-again">Confirm password</label><input class="key-input wide rx-text" id="pw-again" type="password"></div><div class="modal-actions"><button class="btn" type="button"${W.go("c-settings")}>Cancel</button><button class="btn primary" type="submit" disabled>Set password</button></div></form></div>` }));
 
   W.define("c-toast", () => RX.page({ bar: drive, body: RX.list({ files: W.files.filter((file) => file.id !== "f7") }), bottom: RX.toasts([{ text: "Moved notes.md to trash", action: "Undo" }]) }));

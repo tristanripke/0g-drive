@@ -76,6 +76,22 @@
   };
   RX.empty = ({ glyph, text, action = "", live = false }) =>
     `<div class="rx-empty"${live ? ' role="status"' : ""}>${svg(glyphs[glyph], "rx-empty-glyph", "1.5")}${text ? `<p>${text}</p>` : ""}${action}</div>`;
+  RX.emptyDrive = () => RX.empty({ glyph: "folder", text: '<span class="rx-pointer-only">Drop files anywhere to upload.</span><span class="rx-touch-only">Tap Upload to add files.</span><span class="rx-touch-wide-only">Tap New, then Upload files, to add files.</span>' });
+
+  const ACTIVITY_KINDS = { check: "added", restore: "added", folderPlus: "added", share: "shared" };
+  const clockOf = (time) => {
+    const [, hours, minutes, half] = time.match(/(\d+):(\d+) (AM|PM)/);
+    return `${String((Number(hours) % 12) + (half === "PM" ? 12 : 0)).padStart(2, "0")}:${minutes}`;
+  };
+  const activityEntry = (entry) => `<li class="rx-activity-entry ${entry.failed ? "failed" : ACTIVITY_KINDS[entry.icon] || "changed"}">${W.iconBadge(entry.icon, "ficon rx-activity-badge")}<div class="rx-activity-text"><p>${entry.text}</p>${entry.more ? `<p class="rx-activity-more">${entry.more}</p>` : ""}</div><time datetime="${entry.date}T${clockOf(entry.time)}">${entry.time}</time></li>`;
+  RX.activity = (entries) => {
+    const days = [];
+    for (const entry of entries) {
+      if (days.at(-1)?.title !== entry.day) days.push({ title: entry.day, entries: [] });
+      days.at(-1).entries.push(entry);
+    }
+    return `<div class="rx-activity">${days.map((day, index) => `<section class="rx-activity-day" aria-labelledby="activity-day-${index}"><h2 class="rx-activity-head" id="activity-day-${index}">${day.title}</h2><ul class="rx-activity-list">${day.entries.map(activityEntry).join("")}</ul></section>`).join("")}</div>`;
+  };
 
   RX.select = ({ label, value, options }) =>
     `<div class="rx-select-wrap"><button type="button" class="rx-select" aria-label="${label}" aria-haspopup="listbox" aria-expanded="false"><span class="rx-select-value">${value}</span><svg class="ico rx-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="rx-select-backdrop" hidden></div><div class="rx-select-menu" hidden><div class="rx-select-grab" aria-hidden="true"></div><div class="rx-select-head"><span class="rx-select-title">${label}</span></div><div class="rx-select-opts" role="listbox" aria-label="${label}" tabindex="-1">${options.map((option) => `<button type="button" role="option" aria-selected="${option === value}"${option === value ? ' class="selected"' : ""}>${W.icon("check")}<span class="rx-select-opt">${option}</span></button>`).join("")}</div></div></div>`;
@@ -211,63 +227,84 @@
     return `<header class="header${searchOpen ? " rx-searching" : ""}"><div class="brand">${navToggle}${W.logo()}<span class="brand-name">Drive</span></div>${box}${right}</header>`;
   };
 
-  const FOLDER_SCREENS = { Contracts: "c-folder-contracts", Photos: "c-folder-photos", "Photos/2026": "c-folder-photos-2026", "Taxes 2026": "c-folder-taxes" };
-  const PHONE_FOLDER_SCREENS = { Photos: "c-phone-folder" };
+  const FOLDER_SCREENS = { Contracts: "c-folder-contracts", Photos: "c-folder-photos", "Photos/2026": "c-folder-photos-2026", "Photos/2026/Trips": "c-folder-trips", "Photos/2026/Trips/Coast": "c-folder-deep", "Taxes 2026": "c-folder-taxes" };
+  const PHONE_FOLDER_SCREENS = { Photos: "c-phone-folder", "Photos/2026/Trips/Coast": "c-folder-deep-phone" };
   RX.folderScreen = (path) => FOLDER_SCREENS[path] ?? null;
+  RX.phoneFolderScreen = (path) => PHONE_FOLDER_SCREENS[path] ?? null;
   RX.folderGo = (path) => `${W.go(RX.folderScreen(path))}${PHONE_FOLDER_SCREENS[path] ? ` data-go-phone="${PHONE_FOLDER_SCREENS[path]}"` : ""}`;
+  RX.parentOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+  RX.nameOf = (path) => (path.includes("/") ? path.slice(path.lastIndexOf("/") + 1) : path);
+  RX.ancestorsOf = (path) => path.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+  RX.folderPaths = (folders = W.folders) => {
+    const tops = folders.map(([name]) => name);
+    const nested = Object.keys(RX.seedFolders || {}).filter((path) => path.includes("/") && tops.includes(path.split("/")[0]));
+    return [...tops, ...nested];
+  };
 
-  RX.sidebar = ({ view = "drive", folder = null, trash = 3, attention = 0, open = false, folders = W.folders, back = "c-phone-list", tree: liveTree = null, expanded = null } = {}) => {
+  RX.driveTreeLabel = (open) => (open ? "Collapse My drive folders" : "Expand My drive folders");
+  RX.newMenu = ({ uploadOff = "" } = {}) => {
+    const uploadItem = uploadOff
+      ? `<button type="button" role="menuitem" tabindex="-1" class="rx-off" data-new="upload" aria-disabled="true" aria-describedby="${uploadOff}">${upload}<span>Upload files</span></button>`
+      : `<button type="button" role="menuitem" tabindex="-1" data-new="upload"${W.go("c-uploading")}>${upload}<span>Upload files</span></button>`;
+    const folder = `<button type="button" role="menuitem" tabindex="-1" data-new="folder"${W.go("c-new-folder")}>${RX.icon("folderPlus")}<span>New folder</span></button>`;
+    return `<div class="rx-new-block"><div class="rx-new-wrap"><button type="button" class="btn primary rx-new" aria-haspopup="menu" aria-expanded="false" aria-controls="rx-new-menu">${RX.icon("plus")}<span>New</span></button><div class="rx-new-menu" id="rx-new-menu" role="menu" aria-label="New" hidden>${folder}${uploadItem}</div></div><div class="rx-new-rule" aria-hidden="true"></div></div>`;
+  };
+
+  RX.sidebar = ({ view = "drive", folder = null, trash = 3, attention = 0, open = false, folders = W.folders, back = "c-phone-list", tree: liveTree = null, expanded = null, create = true, uploadOff = "", treeOpen = true, settings = "c-settings" } = {}) => {
     const place = folder ? null : view;
     const item = (id, label, icon, go, end = "", extra = "") => `<button class="nav-item${place === id ? " active" : ""}${extra}"${place === id ? ' aria-current="page"' : ""}${W.go(go)}>${icon}<span>${label}</span>${end}</button>`;
     const spacer = '<span class="tree-caret spacer" aria-hidden="true"></span>';
-    let tree = "";
-    if (liveTree) {
-      const parentOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
-      const nameOf = (p) => (p.includes("/") ? p.slice(p.lastIndexOf("/") + 1) : p);
-      const slugOf = (p) => p.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "folder";
-      const renderBranch = (parent, depth) => {
-        const kids = liveTree.filter((p) => parentOf(p) === parent).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-        return kids.map((path) => {
-          const name = nameOf(path);
-          const hasKids = liveTree.some((p) => parentOf(p) === path);
-          const isExp = Boolean(expanded && expanded.has(path));
-          const childId = `tree-children-${slugOf(path)}`;
-          const caretHtml = hasKids
-            ? `<button type="button" class="tree-caret" data-tree-toggle="${W.esc(path)}" aria-label="${isExp ? "Collapse" : "Expand"} ${W.esc(name)}" aria-expanded="${isExp}" aria-controls="${childId}">${W.icon("chevron", `ico tree-chevron${isExp ? " open" : ""}`)}</button>`
-            : spacer;
-          const labelHtml = `<button class="tree-label" title="${W.esc(name)}" data-folder-path="${W.esc(path)}"${folder === path ? ' aria-current="page"' : ""}${RX.folderGo(path)}>${RX.folderGlyph(false)}<span class="tree-name">${W.esc(name)}</span></button>`;
-          const rowHtml = `<div class="tree-row${depth > 0 ? " rx-tree-child" : ""}${folder === path ? " selected" : ""}">${caretHtml}${labelHtml}</div>`;
-          const subHtml = hasKids ? `<div class="rx-tree-children" id="${childId}"${isExp ? "" : " hidden"}>${renderBranch(path, depth + 1)}</div>` : "";
-          return `${rowHtml}${subHtml}`;
-        }).join("");
-      };
-      const built = renderBranch("", 0);
-      tree = built ? `<div class="rx-tree">${built}</div>` : "";
-    } else {
-      const photosOpen = Boolean(folder?.startsWith("Photos/"));
-      const label = (path, name) => `<button class="tree-label" title="${name}"${folder === path ? ' aria-current="page"' : ""}${RX.folderGo(path)}>${RX.folderGlyph(false)}<span class="tree-name">${name}</span></button>`;
-      const row = (path, name, caretHtml, child = false) => `<div class="tree-row${child ? " rx-tree-child" : ""}${folder === path ? " selected" : ""}">${caretHtml}${label(path, name)}</div>`;
-      const caret = (name) => (name === "Photos" ? `<button type="button" class="tree-caret" aria-label="${photosOpen ? "Collapse" : "Expand"} Photos" aria-expanded="${photosOpen}" aria-controls="tree-children-photos">${W.icon("chevron", `ico tree-chevron${photosOpen ? " open" : ""}`)}</button>` : spacer);
-      const children = (name) => (name === "Photos" ? `<div class="rx-tree-children" id="tree-children-photos"${photosOpen ? "" : " hidden"}>${row("Photos/2026", "2026", spacer, true)}</div>` : "");
-      tree = folders.length ? `<div class="rx-tree">${folders.map(([name]) => `${row(name, name, caret(name))}${children(name)}`).join("")}</div>` : "";
-    }
+    const paths = liveTree || RX.folderPaths(folders);
+    const unfolded = expanded || new Set(folder ? RX.ancestorsOf(folder) : []);
+    const slugOf = (p) => p.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "folder";
+    const renderBranch = (parent, depth) => {
+      const kids = paths.filter((p) => RX.parentOf(p) === parent).sort((a, b) => RX.nameOf(a).localeCompare(RX.nameOf(b)));
+      return kids.map((path) => {
+        const name = RX.nameOf(path);
+        const hasKids = paths.some((p) => RX.parentOf(p) === path);
+        const isExp = unfolded.has(path);
+        const childId = `tree-children-${slugOf(path)}`;
+        const caretHtml = hasKids
+          ? `<button type="button" class="tree-caret" data-tree-toggle="${W.esc(path)}" aria-label="${isExp ? "Collapse" : "Expand"} ${W.esc(name)}" aria-expanded="${isExp}" aria-controls="${childId}">${W.icon("chevron", `ico tree-chevron${isExp ? " open" : ""}`)}</button>`
+          : spacer;
+        const labelHtml = `<button class="tree-label" title="${W.esc(name)}" data-folder-path="${W.esc(path)}"${folder === path ? ' aria-current="page"' : ""}${RX.folderGo(path)}>${RX.folderGlyph(false)}<span class="tree-name">${W.esc(name)}</span></button>`;
+        const rowHtml = `<div class="tree-row${depth > 0 ? " rx-tree-child" : ""}${folder === path ? " selected" : ""}">${caretHtml}${labelHtml}</div>`;
+        const subHtml = hasKids ? `<div class="rx-tree-children" id="${childId}"${isExp ? "" : " hidden"}>${renderBranch(path, depth + 1)}</div>` : "";
+        return `${rowHtml}${subHtml}`;
+      }).join("");
+    };
+    const tree = renderBranch("", 0);
+    const driveCaret = tree ? `<button type="button" class="rx-drive-caret" aria-label="${RX.driveTreeLabel(treeOpen)}" aria-expanded="${treeOpen}" aria-controls="drive-tree">${W.icon("chevron", "ico rx-drive-chevron")}</button>` : "";
+    const driveRow = `<div class="rx-nav-row${place === "drive" ? " active" : ""}">${item("drive", "My drive", RX.folderGlyph(false), "c-list")}${driveCaret}</div>`;
+    const treeHtml = tree ? `<div class="rx-tree${treeOpen ? "" : " rx-folded"}" id="drive-tree">${tree}</div>` : "";
     const mark = attention && view !== "activity" ? `<span class="rx-mark">${W.icon("alert")}${attention} failed</span>` : "";
     const head = `<div class="rx-nav-head"><button class="btn small ghost icon-only" aria-label="Close navigation"${W.go(back)}>${W.icon("close")}</button></div>`;
-    return `${open ? '<div class="nav-backdrop"></div>' : ""}<aside class="sidebar${open ? " open" : ""}" id="places" aria-label="Navigation">${head}<nav class="nav">${item("drive", "My drive", RX.folderGlyph(false), "c-list")}${tree}${item("tags", "Tags", W.icon("tag", "tree-folder-ico"), "c-tags")}${item("trash", "Trash", svg(trashPath, "tree-folder-ico", "1.6"), "c-trash", trash ? `<span class="nav-count" aria-label="${trash} items">${trash}</span>` : "")}${item("activity", "Activity", svg(pulsePath, "tree-folder-ico", "1.6"), "c-activity", mark)}<div class="rx-nav-end">${item("settings", "Settings", gear, "c-settings")}${item("ask", "Ask the assistant", svg(askPath, "tree-folder-ico", "1.6"), "c-ask", "", " rx-narrow-only")}</div></nav></aside>`;
+    return `${open ? '<div class="nav-backdrop"></div>' : ""}<aside class="sidebar${open ? " open" : ""}" id="places" aria-label="Navigation">${head}${create ? RX.newMenu({ uploadOff }) : ""}<nav class="nav"><div class="rx-nav-scroll">${driveRow}${treeHtml}${item("tags", "Tags", W.icon("tag", "tree-folder-ico"), "c-tags")}${item("trash", "Trash", svg(trashPath, "tree-folder-ico", "1.6"), "c-trash", trash ? `<span class="nav-count" aria-label="${trash} items">${trash}</span>` : "")}${item("activity", "Activity", svg(pulsePath, "tree-folder-ico", "1.6"), "c-activity", mark)}</div><div class="rx-nav-end">${item("settings", "Settings", gear, settings)}${item("ask", "Ask the assistant", svg(askPath, "tree-folder-ico", "1.6"), "c-ask", "", " rx-narrow-only")}</div></nav></aside>`;
   };
 
-  RX.bar = ({ crumbs = [["My drive", "c-list"]], place = "", placeId = "", actions = "", view, listGo = "c-list", gridGo = "c-grid", typeFilter } = {}) => {
+  RX.bar = ({ crumbs = [["My drive", "c-list"]], crumbMenu = false, place = "", placeId = "", actions = "", view, listGo = "c-list", gridGo = "c-grid", typeFilter } = {}) => {
     const sep = '<span class="crumb-sep" aria-hidden="true">/</span>';
-    const crumb = ([label, go, folderPath], index) => (index === crumbs.length - 1 ? `<span class="crumb" aria-current="page">${W.esc(label)}</span>` : `<button class="crumb"${folderPath !== undefined ? ` data-folder-path="${W.esc(folderPath)}"` : ""}${W.go(go)}>${W.esc(label)}</button>${sep}`);
-    const trail = crumbs.map((item, index) => (index < crumbs.length - 2 ? `<span class="crumb-far">${crumb(item, index)}</span>` : crumb(item, index))).join("");
+    const last = crumbs.length - 1;
+    const folds = crumbs.length >= 3;
+    const deep = crumbs.length >= 4;
+    const folderAttr = (folderPath) => (folderPath !== undefined ? ` data-folder-path="${W.esc(folderPath)}"` : "");
+    const label = (text) => `<span class="crumb-text">${W.esc(text)}</span>`;
+    const crumb = ([text, go, folderPath], index) => (index === last
+      ? `<span class="crumb" aria-current="page" title="${W.esc(text)}">${label(text)}</span>`
+      : `<button class="crumb" title="${W.esc(text)}"${folderAttr(folderPath)}${W.go(go)}>${label(text)}</button>${sep}`);
+    const menuItem = ([text, go, folderPath], near) => `<button type="button" role="menuitem" tabindex="-1"${near ? ' class="crumb-near-item"' : ""}${folderAttr(folderPath)}${W.go(go)}>${RX.folderGlyph(false)}<span>${W.esc(text)}</span></button>`;
+    const moreCrumb = folds ? `<span class="crumb-more"><button type="button" class="crumb crumb-more-btn" aria-label="Show the whole path" aria-haspopup="menu" aria-expanded="${crumbMenu}" aria-controls="crumb-menu">${more}</button>${sep}</span>` : "";
+    const moreMenu = folds ? `<div class="crumb-menu" id="crumb-menu" role="menu" aria-label="Show the whole path"${crumbMenu ? "" : " hidden"}>${crumbs.slice(0, -2).map((item) => menuItem(item, false)).join("")}${menuItem(crumbs[last - 1], true)}</div>` : "";
+    const crumbClass = (index) => (index < last - 1 ? "crumb-far" : folds && index === last - 1 ? "crumb-near" : "");
+    const trail = moreCrumb + crumbs.map((item, index) => (crumbClass(index) ? `<span class="${crumbClass(index)}">${crumb(item, index)}</span>` : crumb(item, index))).join("");
     const filter = typeFilter === false ? "" : typeFilter && typeof typeFilter === "object" ? RX.typeFilter(typeFilter) : view ? RX.typeFilter() : "";
     const toggle = view ? `<div class="layout-toggle" role="group" aria-label="Layout"><button class="${view === "list" ? "active" : ""}" title="List view" aria-label="List view" aria-pressed="${view === "list"}"${W.go(listGo)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><button class="${view === "grid" ? "active" : ""}" title="Grid view" aria-label="Grid view" aria-pressed="${view === "grid"}"${W.go(gridGo)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></button></div>` : "";
-    return `<section class="rx-bar"><h1 class="sr-only">${W.esc(crumbs[crumbs.length - 1][0])}</h1><nav class="breadcrumb" aria-label="Breadcrumb">${trail}</nav>${place ? `<span class="rx-place"${placeId ? ` id="${placeId}"` : ""}>${place}</span>` : ""}<span class="grow"></span><div class="rx-actions">${actions}${filter}${toggle}</div></section>`;
+    return `<section class="rx-bar${deep ? " rx-deep-path" : ""}"><h1 class="sr-only">${W.esc(crumbs[last][0])}</h1><nav class="breadcrumb" aria-label="Breadcrumb">${trail}</nav>${moreMenu}${place ? `<span class="rx-place"${placeId ? ` id="${placeId}"` : ""}>${place}</span>` : ""}<div class="rx-actions">${actions}${filter}${toggle}</div></section>`;
   };
   RX.uploadButton = (go = "c-uploading") => `<button class="btn primary small rx-upload" aria-label="Upload"${W.go(go)}>${upload}<span class="label">Upload</span></button>`;
   RX.folderButton = () => `<button class="btn small" aria-label="New folder" title="New folder"${W.go("c-new-folder")}>${RX.icon("folderPlus")}<span class="label">New folder</span></button>`;
   RX.driveActions = (uploadButton = RX.uploadButton("c-uploading")) =>
-    `<div class="rx-fab rx-fab-wide" role="group" aria-label="Upload and new folder">${uploadButton}${RX.folderButton()}</div><div class="rx-fab rx-fab-narrow" role="group" aria-label="Upload and new folder">${RX.folderButton()}${uploadButton}</div>`;
+    `<div class="rx-fab rx-fab-narrow" role="group" aria-label="Upload and new folder">${RX.folderButton()}${uploadButton}</div>`;
 
   const day = (date) => date.split(",")[0];
   const when = (date) => `<span class="rx-day">${day(date)}</span><span class="rx-time">,${date.split(",")[1]}</span>`;
@@ -290,7 +327,7 @@
     const fullPath = parent ? `${parent}/${name}` : name;
     return `<tr class="folder-row" data-folder-path="${W.esc(fullPath)}"><td class="td-check"></td><td class="fname"><button class="folder-open" title="${W.esc(name)}" data-folder-path="${W.esc(fullPath)}"${RX.folderGo(fullPath)}>${RX.folderGlyph(false)}<span class="folder-text"><span class="folder-name">${W.esc(name)}</span><span class="folder-meta muted">${W.esc(meta)}${modified ? `<span class="rx-folder-sub-date"> · ${day(modified)}</span>` : ""}</span></span></button></td><td class="col-wide col-size"></td><td class="col-wide col-date">${modified ? when(modified) : ""}</td><td class="folder-acts row-actions${selecting ? " rx-selecting" : ""}">${RX.rowCommands(W.esc(name), "folder", { readOnly, menu: "c-folder-menu", open: menu })}</td></tr>`;
   };
-  RX.list = ({ files = W.files, folders = W.folders, selected = [], trash = false, readOnly = false, tip = null, where = null, menuFor = null, touch = false, sortBy = trash ? "none" : "date", sortDir = "descending", folderSortBy = "name", folderSortDir = "ascending", parent = "", selectAllState = "none", fileMenuItems = null, emptyFiles = "" } = {}) =>
+  RX.list = ({ files = W.files, folders = W.folders, selected = [], trash = false, readOnly = false, tip = null, where = null, menuFor = null, touch = false, sortBy = trash || where ? "none" : "date", sortDir = "descending", folderSortBy = "name", folderSortDir = "ascending", parent = "", selectAllState = "none", fileMenuItems = null, emptyFiles = "" } = {}) =>
     `<section class="files rx-files${touch ? " rx-touch" : ""}">${folders.length ? `<div class="rx-folders-head"><h2>Folders</h2></div><table class="folder-list" aria-label="Folders"><thead><tr><th class="th-check"></th>${sortHead("name", "Name", "col-name", folderSortBy, folderSortDir)}<th class="col-wide col-size"></th>${sortHead("date", "Modified", "col-wide col-date", folderSortBy, folderSortDir)}<th class="col-acts"><span class="sr-only">Actions</span></th></tr></thead><tbody>${folders.map((folder) => folderRow(folder, { readOnly, selecting: selected.length > 0, menu: menuFor === folder[0] || menuFor === (parent ? `${parent}/${folder[0]}` : folder[0]), parent })).join("")}</tbody></table><div class="rx-list-head"><h2>Files</h2></div>` : ""}${files.length || (!folders.length && !emptyFiles) ? `<table><thead><tr><th class="th-check">${RX.check("Select all", { checked: selectAllState === "all", indeterminate: selectAllState === "some", go: trash ? "c-trash-selected" : "c-selection", attrs: 'data-select-all="1"' })}</th>${sortHead("name", "Name", "col-name", sortBy, sortDir)}${sortHead("size", "Size", "col-wide col-size", sortBy, sortDir)}${sortHead("date", trash ? "Auto-deletes" : "Uploaded", "col-wide col-date", sortBy, sortDir)}<th class="col-acts"><span class="sr-only">Actions</span></th></tr></thead><tbody>${files.map((file) => fileRow(file, { selected: selected.includes(file.id), trash, readOnly, selecting: selected.length > 0, tip: tip && tip.file === file.id ? tip.label : undefined, where: where && where[file.id], menu: menuFor === file.id, menuItems: fileMenuItems })).join("")}</tbody></table>` : emptyFiles}</section>`;
 
   RX.tile = (file, { selected = false, variant = "v1", show = false, trash = false, where = "", menu = false, menuItems = null } = {}) => {
@@ -389,7 +426,7 @@
   RX.folderMenu = RX.commandMenu("folder");
 
   RX.sampleDrive = () =>
-    `<div class="rx-pv-drive" inert aria-hidden="true"><div class="layout">${RX.sidebar({ view: "drive", trash: 3, folders: W.folders })}<div class="content">${RX.bar({ crumbs: [["My drive"]], actions: RX.driveActions(), view: "list" })}${RX.list()}</div></div></div><div class="rx-pv-veil" aria-hidden="true"></div><p class="rx-pv-label" aria-hidden="true">Sample files</p>`;
+    `<div class="rx-pv-drive" inert aria-hidden="true"><div class="layout">${RX.sidebar({ view: "drive", trash: 3, folders: W.folders })}<div class="content">${RX.bar({ crumbs: [["My drive"]], actions: RX.driveActions(), view: "list" })}${RX.list()}</div></div></div><div class="rx-pv-veil" aria-hidden="true"></div>`;
 
   const ASK_SUGGESTIONS = [
     "How do I recover my drive if I lose my wallet?",
