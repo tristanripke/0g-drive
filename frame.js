@@ -3,12 +3,13 @@
   function post(message) {
     if (framed) window.parent.postMessage({ source: "0gdrive-mockup", ...message }, "*");
   }
-  function typesText(target) {
-    return target instanceof Element && target.closest("input, textarea, select, [contenteditable]") !== null;
+  const TAKES_SPACE = 'input, textarea, select, button, summary, [contenteditable], [role="button"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]';
+  function takesSpace(target) {
+    return target instanceof Element && target.closest(TAKES_SPACE) !== null;
   }
   function reportPanKey(down) {
     return (event) => {
-      if (event.code !== "Space" || typesText(event.target)) return;
+      if (event.code !== "Space" || takesSpace(event.target)) return;
       event.preventDefault();
       if (!event.repeat) post({ type: "pan-key", down });
     };

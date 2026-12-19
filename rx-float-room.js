@@ -1,8 +1,8 @@
 (function () {
   if (typeof ResizeObserver === "undefined" || typeof MutationObserver === "undefined") return;
 
-  const FLOATING = ".rx-selbar, .rx-drawer, .rx-fab";
-  const floats = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden" && getComputedStyle(element).position === "fixed";
+  const FLOATING = ".rx-selbar, .rx-drawer, .rx-fab, .rx-toasts";
+  const floats = (element) => element.getClientRects().length > 0 && element.getBoundingClientRect().height > 0 && getComputedStyle(element).visibility !== "hidden" && getComputedStyle(element).position === "fixed";
   const inFlow = (element) => element.getClientRects().length > 0 && !/absolute|fixed/.test(getComputedStyle(element).position);
   const resizes = new ResizeObserver(() => schedule());
   let pending = false;
@@ -28,9 +28,9 @@
     if (!parts.length) return 0;
     const top = Math.min(...parts.map((part) => part.getBoundingClientRect().top));
     const { visible, content } = naturalEnd(pane);
-    if (content <= top) return 0;
     const clearance = Number.parseFloat(getComputedStyle(pane).getPropertyValue("--scroll-end-room")) || 0;
-    return Math.max(0, Math.ceil(visible - top + clearance));
+    const room = Math.ceil(visible - top + clearance);
+    return Math.max(0, content <= top ? Math.min(room, Math.floor(visible - content)) : room);
   }
 
   function measure() {

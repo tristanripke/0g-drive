@@ -13,14 +13,31 @@
   for (const name of ["c-drag", "c-drag-phone"]) W.define(name, () => firstPage({ bar: { ...drive, typeFilter: { files: [] } }, body: emptyDrive() + drop() }));
   const uploadRows = [
     { name: "quarterly-report-q3.pdf", state: "done" },
-    { name: "harbour-at-dusk.jpg", state: "uploading", percent: 64, label: "storing segments · 64%" },
+    { name: "harbour-at-dusk.jpg", state: "uploading", percent: 64, label: "storing segments · 64%", cancelGo: "c-upload-cancelled-one" },
     { name: "lease-agreement.docx", state: "queued", label: "encrypting…" },
     { name: "budget-2027.xlsx", state: "queued", label: "waiting for search models" },
   ];
+  const oneCancelledRows = [
+    { name: "quarterly-report-q3.pdf", state: "done" },
+    { name: "harbour-at-dusk.jpg", state: "cancelled" },
+    { name: "lease-agreement.docx", state: "uploading", percent: 18, label: "storing segments · 18%" },
+    { name: "budget-2027.xlsx", state: "queued", label: "waiting for search models" },
+  ];
+  const allCancelledRows = [
+    { name: "quarterly-report-q3.pdf", state: "done" },
+    { name: "harbour-at-dusk.jpg", state: "cancelled" },
+    { name: "lease-agreement.docx", state: "cancelled" },
+    { name: "budget-2027.xlsx", state: "cancelled" },
+  ];
   const running = (open) => RX.drawer({ head: "Uploading 2 of 4 · 41%", percent: 41, rows: uploadRows, open, toggle: open ? "c-uploading-closed" : "c-uploading" });
   const firstFiles = (count) => RX.list({ files: W.files.slice(0, count), folders: [] });
-  for (const name of ["c-uploading", "c-uploading-phone"]) W.define(name, () => firstPage({ body: firstFiles(1), classes: "rx-with-drawer rx-drawer-open", bottom: running(true) }));
-  for (const name of ["c-uploading-closed", "c-uploading-closed-phone"]) W.define(name, () => firstPage({ body: firstFiles(1), classes: "rx-with-drawer", bottom: running(false) }));
+  const uploadPage = (open, drawer, overlay = "") => firstPage({ body: firstFiles(1), classes: open ? "rx-with-drawer rx-drawer-open" : "rx-with-drawer", bottom: drawer, overlay });
+  for (const name of ["c-uploading", "c-uploading-phone"]) W.define(name, () => uploadPage(true, running(true)));
+  for (const name of ["c-uploading-closed", "c-uploading-closed-phone"]) W.define(name, () => uploadPage(false, running(false)));
+  for (const name of ["c-upload-cancelled-one", "c-upload-cancelled-one-phone"]) W.define(name, () => uploadPage(true, RX.drawer({ head: "Uploading 3 of 4 · 1 cancelled", percent: 52, rows: oneCancelledRows, toggle: "c-upload-cancelled-one" })));
+  for (const name of ["c-upload-cancel-confirm", "c-upload-cancel-confirm-phone"]) W.define(name, () => uploadPage(true, running(true), RX.cancelUploadsDialog({ rows: uploadRows, back: "c-uploading" })));
+  W.define("c-upload-cancel-confirm-closed", () => uploadPage(false, running(false), RX.cancelUploadsDialog({ rows: uploadRows, back: "c-uploading-closed" })));
+  for (const name of ["c-upload-cancelled-all", "c-upload-cancelled-all-phone"]) W.define(name, () => uploadPage(true, RX.drawer({ head: "1 of 4 uploaded · 3 cancelled", rows: allCancelledRows, toggle: "c-upload-cancelled-all" })));
   W.define("c-first-list", () => firstPage({ bar: { ...drive, typeFilter: { files: W.files.slice(0, 4) } }, body: firstFiles(4) }));
   const failedRows = [
     { name: "quarterly-report-q3.pdf", state: "done" },

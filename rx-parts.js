@@ -351,8 +351,8 @@
 
   RX.selbar = ({ count, trash = false } = {}) =>
     `<div class="rx-selbar" role="region" aria-label="Selection"><span class="sel-count" aria-live="polite">${count}<span class="sel-word"> selected</span></span>${trash
-      ? `<button class="btn small" aria-label="Restore"${W.go("c-restored")}>${W.icon("restore")}<span class="label">Restore</span></button><button class="btn small danger rx-keep-label" aria-label="Delete forever"${W.go("c-delete")}>${RX.icon("deleteForever")}<span class="label">Delete forever</span></button>`
-      : `<button class="btn small" aria-label="Move to…"${W.go("c-move")}>${W.icon("move")}<span class="label">Move to…</span></button><button class="btn small" aria-label="Add tag"${W.go("c-add-tag")}>${W.icon("tag")}<span class="label">Add tag</span></button><button class="btn small danger" aria-label="Move to trash"${W.go("c-toast")}>${W.icon("trash")}<span class="label">Move to trash</span></button>`}<button class="btn small ghost icon-only" aria-label="Clear selection" title="Clear selection"${W.go(trash ? "c-trash" : "c-list")}>${W.icon("close")}</button></div>`;
+      ? `<button class="btn small rx-tip" aria-label="Restore" data-tip="Restore"${W.go("c-restored")}>${W.icon("restore")}<span class="label">Restore</span></button><button class="btn small danger rx-keep-label rx-tip" aria-label="Delete forever" data-tip="Delete forever"${W.go("c-delete")}>${RX.icon("deleteForever")}<span class="label">Delete forever</span></button>`
+      : `<button class="btn small rx-tip" aria-label="Move to…" data-tip="Move to…"${W.go("c-move")}>${W.icon("move")}<span class="label">Move to…</span></button><button class="btn small rx-tip" aria-label="Add tag" data-tip="Add tag"${W.go("c-add-tag")}>${W.icon("tag")}<span class="label">Add tag</span></button><button class="btn small danger rx-tip" aria-label="Move to trash" data-tip="Move to trash"${W.go("c-toast")}>${W.icon("trash")}<span class="label">Move to trash</span></button>`}<button class="btn small ghost icon-only" aria-label="Clear selection" title="Clear selection"${W.go(trash ? "c-trash" : "c-list")}>${W.icon("close")}</button></div>`;
 
   const TAG_SEED = [
     { id: "own:clients", name: "Clients", kind: "own", state: "all", n: 2, total: 2 },
@@ -408,15 +408,41 @@
   };
 
   let drawerSerial = 0;
-  const queueState = (row) => (row.state === "done" ? `${W.icon("check")}uploaded` : row.state === "error" ? `${W.icon("alert")}failed` : row.state === "uploading" ? (row.label || `${row.percent}%`) : (row.label || "queued"));
-  RX.drawer = ({ head, percent, rows = [], open = true, toggle = "c-uploading" }) => {
+  const RUNNING = new Set(["uploading", "queued"]);
+  const FINISHED = new Set(["done", "error", "cancelled"]);
+  const END_MARKS = {
+    done: { glyph: () => RX.icon("check"), text: "Uploaded" },
+    cancelled: { glyph: () => svg(glyphs.blocked), text: "Cancelled" },
+  };
+  const queueState = (row) => (row.state === "error" ? `${W.icon("alert")}failed` : row.state === "uploading" ? (row.label || `${row.percent}%`) : (row.label || "queued"));
+  const plural = (count, one, other) => (count === 1 ? one : other).replace("{count}", String(count));
+  // Cancelling an upload needs work in the upstream core/ package (state on 2026-12-19): the web client cannot cancel an upload yet. The cancel controls below show the proposed design.
+  const cancelButton = (row) => (RUNNING.has(row.state) && !row.saving ? `<button type="button" class="rx-more rx-drawer-cancel" aria-label="Cancel upload of ${W.esc(row.name)}" title="Cancel upload"${W.go(row.cancelGo)}>${W.icon("close")}</button>` : "");
+  const cancelAllButton = (go) => `<button type="button" class="btn small ghost rx-drawer-cancel-all"${W.go(go)}>Cancel all</button>`;
+  RX.cancelUploadsDialog = ({ rows, back }) => {
+    const running = rows.filter((row) => RUNNING.has(row.state) && !row.saving).length;
+    const kept = rows.filter((row) => row.state === "done").length;
+    const body = kept ? `<p class="ask-message" id="cancel-uploads-text">${plural(kept, "{count} uploaded file stays in your drive.", "{count} uploaded files stay in your drive.")}</p>` : "";
+    return `<div class="modal-backdrop"><div class="modal ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="cancel-uploads-title"${kept ? ' aria-describedby="cancel-uploads-text"' : ""}><h2 id="cancel-uploads-title">${plural(running, "Cancel {count} upload?", "Cancel {count} uploads?")}</h2>${body}<div class="modal-actions"><button class="btn" type="button"${W.go(back)}>Keep uploading</button><button class="btn danger-solid" type="button"${W.go("c-upload-cancelled-all")}>Cancel uploads</button></div></div></div>`;
+  };
+  const drawerRow = (row) => {
+    const mark = END_MARKS[row.state];
+    const state = mark ? "" : `<span class="q-state s-${row.state}">${queueState(row)}</span>`;
+    const end = mark ? `<span class="rx-drawer-end s-${row.state}" role="img" aria-label="${mark.text}">${mark.glyph()}</span>` : cancelButton(row);
+    const progress = row.state === "uploading" ? `<span class="rx-progress" aria-hidden="true"><i style="width: ${row.percent}%"></i></span>` : "";
+    const error = row.error ? `<p class="error-text">${W.icon("alert")}${row.error}</p>` : "";
+    return `<div class="rx-drawer-row"><span class="q-name" title="${row.name}">${row.name}</span>${state}${end}${progress}${error}</div>`;
+  };
+  RX.drawer = ({ head, percent, rows = [], open = true, toggle = "c-uploading", cancelAll = open ? "c-upload-cancel-confirm" : "c-upload-cancel-confirm-closed" }) => {
     const listId = `upload-list-${drawerSerial++}`;
-    const finished = rows.length > 0 && rows.every((row) => row.state === "done" || row.state === "error");
-    const list = rows.length ? `<div class="rx-drawer-body" id="${listId}"><div class="rx-drawer-rows">${rows.map((row) => `<div class="rx-drawer-row"><span class="q-name" title="${row.name}">${row.name}</span><span class="q-state s-${row.state}">${queueState(row)}</span>${row.state === "uploading" ? `<span class="rx-progress" aria-hidden="true"><i style="width: ${row.percent}%"></i></span>` : ""}${row.error ? `<p class="error-text">${W.icon("alert")}${row.error}</p>` : ""}</div>`).join("")}</div></div>` : "";
+    const running = rows.some((row) => RUNNING.has(row.state));
+    const finished = rows.length > 0 && rows.every((row) => FINISHED.has(row.state));
+    const list = rows.length ? `<div class="rx-drawer-body" id="${listId}"><div class="rx-drawer-rows">${rows.map(drawerRow).join("")}</div></div>` : "";
+    const stop = running ? cancelAllButton(cancelAll) : "";
     const expand = rows.length ? `<button class="btn small ghost icon-only rx-drawer-toggle" aria-label="Upload list" title="${open ? "Hide uploads" : "Show uploads"}" aria-expanded="${open}" aria-controls="${listId}"${W.go(toggle)}>${caretUp}</button>` : "";
-    const clear = finished ? `<button class="btn small ghost icon-only" aria-label="Clear upload list" title="Clear list"${W.go("c-list")}>${W.icon("close")}</button>` : "";
+    const clear = finished ? `<button class="btn small ghost icon-only rx-drawer-clear" aria-label="Clear upload list" title="Clear list"${W.go("c-list")}>${W.icon("close")}</button>` : "";
     const bar = percent !== undefined ? `<span class="rx-progress" aria-hidden="true"><i style="width: ${percent}%"></i></span>` : "";
-    const headLine = `<div class="rx-drawer-head"><div class="rx-drawer-state"><span role="status">${head}</span>${bar}</div>${expand}${clear}</div>`;
+    const headLine = `<div class="rx-drawer-head"><div class="rx-drawer-state"><span role="status">${head}</span>${bar}</div>${stop}${expand}${clear}</div>`;
     return `<section class="rx-drawer${open ? " open" : ""}" aria-label="Uploads">${list}${headLine}</section>`;
   };
 

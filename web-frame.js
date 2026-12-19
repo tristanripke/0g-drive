@@ -907,6 +907,15 @@
     renderLive();
   }
 
+  const FIRST_ROW_MENU_ITEM = '.rx-menu [role="menuitem"]';
+  const rowMenuButton = ({ kind, id }) => `${kind === "folder" ? `[data-folder-path="${CSS.escape(id)}"]` : `[data-file-id="${CSS.escape(id)}"]`} .rx-anchor > .rx-more`;
+
+  function closeLiveMenu() {
+    const button = rowMenuButton(session.menu);
+    session.menu = null;
+    renderLive({ focus: button });
+  }
+
   function closeLiveModal() {
     if (!session?.modal) return false;
     session.modal = null;
@@ -1465,6 +1474,8 @@
     if (state === "c-new-folder" || state === "c-new-folder-taken") return into("#new-folder-name");
     if (state === "c-new-folder-done") return into('.folder-row .folder-open[title="Leases"]');
     if (state === "c-move-new" || state === "c-move-new-taken") return into("#move-new-name");
+    if (state.startsWith("c-upload-cancelled-all")) return into(".rx-drawer-clear");
+    if (MENU_PARENT[state]) return into(FIRST_ROW_MENU_ITEM);
     if (state === "c-add-tag") {
       if (window.innerWidth > 760) root.querySelector("#rx-tag-q")?.focus({ preventScroll: true });
       return true;
@@ -1591,8 +1602,10 @@
     }
   }
 
-  function closeMenu() {
+  function closeMenu({ refocus = false } = {}) {
+    const opener = menuOpener;
     navigate(beforeMenu || MENU_PARENT[current] || "c-list");
+    if (refocus) W.focus.back(root, opener);
   }
 
   function closeDrawer() {
@@ -2267,9 +2280,9 @@
       if (holder) {
         const kind = holder.dataset.folderPath !== undefined ? "folder" : (session.view === "trash" ? "trash" : "file");
         const id = kind === "folder" ? holder.dataset.folderPath : holder.dataset.fileId;
-        if (session.menu && session.menu.kind === kind && session.menu.id === id) session.menu = null;
-        else session.menu = { kind, id };
-        renderLive();
+        const closing = Boolean(session.menu && session.menu.kind === kind && session.menu.id === id);
+        session.menu = closing ? null : { kind, id };
+        renderLive({ focus: closing ? rowMenuButton({ kind, id }) : FIRST_ROW_MENU_ITEM });
         return true;
       }
     }
@@ -2799,8 +2812,7 @@
         }
         if (session.menu) {
           event.preventDefault();
-          session.menu = null;
-          renderLive();
+          closeLiveMenu();
           return;
         }
         if (session.navOpen) {
@@ -2869,7 +2881,7 @@
     }
     if (event.key === "Escape" && !root.querySelector(".spec-page") && root.querySelector(".rx-menu")) {
       event.preventDefault();
-      closeMenu();
+      closeMenu({ refocus: true });
       return;
     }
     if (event.key === "Escape" && root.querySelector(".sidebar.open")) {

@@ -142,17 +142,61 @@ window.RxCatalog = [
       [
         "c-uploading-closed",
         "Uploading, drawer collapsed",
-        1280,
-        {
-          "under": "c-uploading"
-        }
+        1280
       ],
       [
         "c-uploading-closed-phone",
         "Collapsed, on a phone",
         390,
         {
-          "under": "c-uploading"
+          "variantOf": "c-uploading-closed"
+        }
+      ],
+      [
+        "c-upload-cancelled-one",
+        "One upload cancelled",
+        1280
+      ],
+      [
+        "c-upload-cancelled-one-phone",
+        "One upload cancelled, on a phone",
+        390,
+        {
+          "variantOf": "c-upload-cancelled-one"
+        }
+      ],
+      [
+        "c-upload-cancel-confirm",
+        "Cancel all asks first",
+        1280
+      ],
+      [
+        "c-upload-cancel-confirm-phone",
+        "Cancel all asks first, on a phone",
+        390,
+        {
+          "variantOf": "c-upload-cancel-confirm"
+        }
+      ],
+      [
+        "c-upload-cancel-confirm-closed",
+        "Cancel all from the collapsed list",
+        1280,
+        {
+          "under": "c-upload-cancel-confirm"
+        }
+      ],
+      [
+        "c-upload-cancelled-all",
+        "Uploads cancelled",
+        1280
+      ],
+      [
+        "c-upload-cancelled-all-phone",
+        "Uploads cancelled, on a phone",
+        390,
+        {
+          "variantOf": "c-upload-cancelled-all"
         }
       ],
       [
