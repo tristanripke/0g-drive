@@ -1,0 +1,237 @@
+:root {
+  color-scheme: dark;
+  --panel-width: 260px;
+  --panel-pad: 16px;
+  --panel-bg: #111116;
+  --panel-text: #e7e8ec;
+  --panel-line: #272732;
+  --review-divider: #20202a;
+  --panel-head: #cb8aff;
+  --panel-btn-bg: #191922;
+  --panel-btn-hover: #232230;
+  --panel-btn-on-bg: rgba(203, 138, 255, 0.14);
+  --panel-btn-on-line: transparent;
+  --panel-btn-on-text: #cb8aff;
+  --panel-focus: #cb8aff;
+  --panel-font: "Albert Sans Variable", Arial, sans-serif;
+  --panel-fs: 13px;
+  --panel-lh: 18px;
+  --panel-head-fs: 12px;
+  --panel-head-lh: 16px;
+  --panel-head-mt: 16px;
+  --panel-head-mb: 8px;
+  --panel-switch-gap: 4px;
+  --panel-list-gap: 2px;
+  --panel-btn-h: 28px;
+  --panel-btn-pad: 4px 12px;
+  --panel-btn-radius: 999px;
+  --panel-hairline: 1px;
+  --panel-focus-w: 2px;
+  --panel-focus-offset: 2px;
+
+  --win-margin: 28px;
+  --win-radius: 12px;
+  --win-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(9, 30, 66, 0.12);
+
+  --stage-bg: #121218;
+  --stage-pad: 24px;
+
+  --device-bezel: #050506;
+  --device-btn: #2a2a2e;
+  --device-btn-w: 4px;
+  --device-btn-offset: -4px;
+  --device-btn-r-right: 0 3px 3px 0;
+  --device-btn-r-left: 3px 0 0 3px;
+  --device-shadow: 0 0 0 2px #2a2a2e, 0 24px 60px rgba(0, 0, 0, 0.6);
+  --device-screen-bg: var(--bg);
+  --phone-screen-bg: var(--bg);
+  --device-ink: #e7e8ec;
+  --device-status-fs: 15px;
+  --device-status-font: -apple-system, "SF Pro Text", "Albert Sans Variable", sans-serif;
+  --device-sys-gap: 6px;
+  --device-island-bg: #000000;
+  --device-island-shadow: inset 0 0 3px 1.5px #101014;
+  --device-island-w: 122px;
+  --device-island-h: 36px;
+  --device-island-r: 18px;
+  --device-island-top: 11px;
+  --device-gesture-h: 26px;
+  --device-gesture-w: 134px;
+  --device-gesture-bar-h: 5px;
+  --device-gesture-r: 3px;
+  --device-gesture-pill: rgba(255, 255, 255, 0.75);
+
+  --phone-w: 406px;
+  --phone-h: 860px;
+  --phone-r: 55px;
+  --phone-pad: 8px;
+  --phone-vp-w: 390px;
+  --phone-vp-h: 844px;
+  --phone-vp-r: 47px;
+  --phone-status-h: 54px;
+  --phone-status-pad: 0 32px;
+  --phone-power-top: 220px;
+  --phone-power-h: 100px;
+  --phone-vol-top: 160px;
+  --phone-vol-h: 110px;
+
+  --tablet-w: 844px;
+  --tablet-h: 1204px;
+  --tablet-r: 36px;
+  --tablet-pad: 12px;
+  --tablet-vp-w: 820px;
+  --tablet-vp-h: 1180px;
+  --tablet-vp-r: 24px;
+  --tablet-status-h: 36px;
+  --tablet-status-pad: 0 24px;
+  --tablet-status-fs: 13px;
+  --tablet-gesture-w: 220px;
+  --tablet-power-top: 180px;
+  --tablet-power-h: 84px;
+  --tablet-vol-top: 130px;
+  --tablet-vol-h: 96px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --panel-bg: #f5f6f8;
+  --panel-text: #000000;
+  --panel-line: #dcdfe4;
+  --review-divider: #dcdfe4;
+  --panel-head: #53389d;
+  --panel-btn-bg: #ffffff;
+  --panel-btn-hover: #eeeaf6;
+  --panel-btn-on-bg: #f4f0ff;
+  --panel-btn-on-line: #865cf6;
+  --panel-btn-on-text: #53389d;
+  --panel-focus: #53389d;
+  --stage-bg: #e7e9ef;
+  --device-screen-bg: var(--bg);
+  --phone-screen-bg: var(--panel);
+  --device-ink: #000000;
+  --device-shadow: 0 0 0 2px #2a2a2e, 0 24px 60px rgba(15, 23, 42, 0.25);
+  --device-gesture-pill: rgba(0, 0, 0, 0.75);
+}
+
+html.review, html.review body { height: 100%; margin: 0; overflow: hidden; }
+.review-stage { position: fixed; inset: 0 0 0 var(--panel-width); width: calc(100% - var(--panel-width)); height: 100%; overflow: hidden; }
+.review-stage.is-framed { background: var(--stage-bg); }
+.review-app { width: 100%; height: 100%; border: 0; display: block; }
+
+.review-device {
+  position: absolute; left: 50%; top: 50%; box-sizing: border-box; flex-shrink: 0; transform-origin: center center;
+  background: var(--device-bezel); box-shadow: var(--device-shadow);
+}
+.review-device::after, .review-device::before {
+  content: ""; position: absolute; width: var(--device-btn-w); background: var(--device-btn);
+}
+.review-device.phone {
+  width: var(--phone-w); height: var(--phone-h); border-radius: var(--phone-r); padding: var(--phone-pad);
+}
+.review-device.phone::after {
+  right: var(--device-btn-offset); top: var(--phone-power-top); height: var(--phone-power-h); border-radius: var(--device-btn-r-right);
+}
+.review-device.phone::before {
+  left: var(--device-btn-offset); top: var(--phone-vol-top); height: var(--phone-vol-h); border-radius: var(--device-btn-r-left);
+}
+.review-device.tablet {
+  width: var(--tablet-w); height: var(--tablet-h); border-radius: var(--tablet-r); padding: var(--tablet-pad);
+}
+.review-device.tablet::after {
+  right: var(--device-btn-offset); top: var(--tablet-power-top); height: var(--tablet-power-h); border-radius: var(--device-btn-r-right);
+}
+.review-device.tablet::before {
+  left: var(--device-btn-offset); top: var(--tablet-vol-top); height: var(--tablet-vol-h); border-radius: var(--device-btn-r-left);
+}
+
+.review-viewport {
+  overflow: hidden; position: relative; display: flex; flex-direction: column;
+  background: var(--device-screen-bg);
+}
+.review-device.phone .review-viewport {
+  width: var(--phone-vp-w); height: var(--phone-vp-h); border-radius: var(--phone-vp-r);
+  background: var(--phone-screen-bg);
+}
+.review-device.phone .review-viewport.is-standalone { background: var(--device-screen-bg); }
+.review-device.tablet .review-viewport {
+  width: var(--tablet-vp-w); height: var(--tablet-vp-h); border-radius: var(--tablet-vp-r);
+}
+html.is-device-frame { scrollbar-gutter: auto; }
+.review-viewport,
+.review-viewport *,
+html.is-device-frame,
+html.is-device-frame * {
+  scrollbar-width: none;
+}
+.review-viewport::-webkit-scrollbar,
+.review-viewport *::-webkit-scrollbar,
+html.is-device-frame::-webkit-scrollbar,
+html.is-device-frame *::-webkit-scrollbar {
+  display: none;
+}
+
+.review-statusbar {
+  position: relative; z-index: 5; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+  font-family: var(--device-status-font); font-weight: 600; color: var(--device-ink);
+}
+.review-device.phone .review-statusbar {
+  height: var(--phone-status-h); padding: var(--phone-status-pad); font-size: var(--device-status-fs);
+}
+.review-device.tablet .review-statusbar {
+  height: var(--tablet-status-h); padding: var(--tablet-status-pad); font-size: var(--tablet-status-fs);
+}
+.review-island {
+  position: absolute; left: 50%; top: var(--device-island-top); transform: translateX(-50%);
+  width: var(--device-island-w); height: var(--device-island-h); border-radius: var(--device-island-r);
+  background: var(--device-island-bg); box-shadow: var(--device-island-shadow);
+}
+.review-device.tablet .review-island { display: none; }
+.review-sysicons { display: flex; align-items: center; gap: var(--device-sys-gap); }
+.review-sysicons svg { display: block; }
+
+.review-viewport .review-app { flex: 1 1 auto; min-height: 0; }
+
+.review-gesturebar {
+  height: var(--device-gesture-h); flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+}
+.review-gesturebar::after {
+  content: ""; width: var(--device-gesture-w); height: var(--device-gesture-bar-h);
+  border-radius: var(--device-gesture-r); background: var(--device-gesture-pill);
+}
+.review-device.tablet .review-gesturebar::after { width: var(--tablet-gesture-w); }
+
+html.window, html.window body { background: transparent; }
+html.window #root {
+  margin: var(--win-margin); overflow: hidden; transform: translateZ(0); border-radius: var(--win-radius);
+  background: var(--bg); box-shadow: var(--win-shadow);
+}
+html.window #root > .app { min-height: 100%; }
+.review-panel {
+  position: fixed; inset: 0 auto 0 0; z-index: 400; width: var(--panel-width); box-sizing: border-box;
+  display: flex; flex-direction: column; overflow: hidden; padding: 0; background: var(--panel-bg); color: var(--panel-text);
+  border-right: var(--panel-hairline) solid var(--panel-line);
+  font-family: var(--panel-font); font-weight: 400; font-size: var(--panel-fs); line-height: var(--panel-lh);
+}
+.review-controls {
+  flex: 0 0 auto; padding: var(--panel-pad); border-bottom: var(--panel-hairline) solid var(--review-divider);
+}
+.review-list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--panel-pad);
+}
+.review-icon-group.is-hidden { display: none; }
+.review-panel h2 {
+  margin: var(--panel-head-mt) 0 var(--panel-head-mb); font-family: var(--panel-font); font-weight: 600;
+  font-size: var(--panel-head-fs); line-height: var(--panel-head-lh); text-transform: uppercase; color: var(--panel-head);
+}
+.review-controls > h2:first-child, .review-list > h2:first-child { margin-top: 0; }
+.review-switch { display: flex; flex-wrap: wrap; gap: var(--panel-switch-gap); }
+.review-states { display: grid; gap: var(--panel-list-gap); }
+.review-panel button {
+  min-height: var(--panel-btn-h); padding: var(--panel-btn-pad); border: var(--panel-hairline) solid var(--panel-line);
+  border-radius: var(--panel-btn-radius); background: var(--panel-btn-bg); color: var(--panel-text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.review-states button { border-color: transparent; background: none; }
+.review-panel button:hover { background: var(--panel-btn-hover); }
+.review-panel button.on { border-color: var(--panel-btn-on-line); background: var(--panel-btn-on-bg); color: var(--panel-btn-on-text); font-weight: 600; }
+.review-panel button:focus-visible { outline: var(--panel-focus-w) solid var(--panel-focus); outline-offset: var(--panel-focus-offset); }
