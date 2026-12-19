@@ -1483,6 +1483,15 @@
     return false;
   }
 
+  function focusAfterCancel(at) {
+    const cancels = [...root.querySelectorAll(".rx-drawer-row")].map((row) => row.querySelector(".rx-drawer-cancel"));
+    const order = [...cancels.slice(at + 1), ...cancels.slice(0, Math.max(at, 0)).reverse(), root.querySelector(".rx-drawer-cancel-all"), root.querySelector(".rx-drawer-clear")];
+    order.some((button) => {
+      button?.focus();
+      return Boolean(button) && document.activeElement === button;
+    });
+  }
+
   function initTagPicker() {
     const list = root.querySelector("#rx-tag-list");
     if (!list || !W.rx?.tagPickerData) {
@@ -1593,20 +1602,20 @@
     navigate(beforeAsk || "c-list");
   }
 
-  function closeAskMenus() {
-    for (const wrap of root.querySelectorAll(".rx-ask-menu-wrap")) {
-      const btn = wrap.querySelector(".rx-ask-more");
-      const menu = wrap.querySelector(".rx-ask-menu");
-      if (menu) menu.hidden = true;
-      if (btn) btn.setAttribute("aria-expanded", "false");
-    }
-  }
-
   function closeMenu({ refocus = false } = {}) {
     const opener = menuOpener;
     navigate(beforeMenu || MENU_PARENT[current] || "c-list");
     if (refocus) W.focus.back(root, opener);
   }
+
+  W.closeRowMenu = () => {
+    if (liveActive() && session.menu) return closeLiveMenu();
+    const button = !root.querySelector(".spec-page") && root.querySelector(".rx-anchor:has(> .rx-menu) > .rx-more");
+    if (!button) return;
+    const label = button.getAttribute("aria-label");
+    closeMenu();
+    root.querySelector(`.rx-anchor > .rx-more[aria-label="${CSS.escape(label)}"]`)?.focus();
+  };
 
   function closeDrawer() {
     navigate(root.querySelector('.rx-nav-head [aria-label="Close navigation"]')?.dataset.go || "c-phone-list");
@@ -1710,7 +1719,7 @@
     if (open) {
       closeSelects();
       closeTypeMenus(wrap);
-      closeAskMenus();
+      W.closeMenuButtons();
     }
     menu.hidden = !open;
     if (backdrop) backdrop.hidden = !open;
@@ -1932,18 +1941,6 @@
     }
     if (!t.closest(".rx-select-wrap")) closeSelects();
     if (!t.closest(".rx-type-wrap")) closeTypeMenus();
-    if (!t.closest(".rx-ask-menu-wrap")) closeAskMenus();
-    const askMore = t.closest(".rx-ask-more");
-    if (askMore) {
-      event.preventDefault();
-      const menu = askMore.closest(".rx-ask-menu-wrap")?.querySelector(".rx-ask-menu");
-      if (menu) {
-        const open = menu.hidden;
-        menu.hidden = !open;
-        askMore.setAttribute("aria-expanded", String(open));
-      }
-      return true;
-    }
     if (t.closest(".rx-ask-menu .danger")) {
       event.preventDefault();
       session.ask.hasKey = false;
@@ -2435,19 +2432,6 @@
     }
     if (!event.target.closest(".rx-select-wrap")) closeSelects();
     if (!event.target.closest(".rx-type-wrap")) closeTypeMenus();
-    if (!event.target.closest(".rx-ask-menu-wrap")) closeAskMenus();
-    const askMore = event.target.closest(".rx-ask-more");
-    if (askMore) {
-      event.preventDefault();
-      const wrap = askMore.closest(".rx-ask-menu-wrap");
-      const menu = wrap?.querySelector(".rx-ask-menu");
-      if (menu) {
-        const open = menu.hidden;
-        menu.hidden = !open;
-        askMore.setAttribute("aria-expanded", String(open));
-      }
-      return;
-    }
     if (event.target.closest(".rx-ask-close, .rx-ask-scrim")) {
       event.preventDefault();
       closeAsk();
@@ -2584,6 +2568,14 @@
       else if (label === "Details") navigate("c-activity");
       return;
     }
+    const cancelUpload = event.target.closest(".rx-drawer-cancel[data-go]");
+    if (cancelUpload) {
+      event.preventDefault();
+      const at = [...root.querySelectorAll(".rx-drawer-row")].indexOf(cancelUpload.closest(".rx-drawer-row"));
+      navigate(cancelUpload.dataset.go);
+      focusAfterCancel(at);
+      return;
+    }
     const target = event.target.closest("[data-go]");
     if (!target) return;
     event.preventDefault();
@@ -2594,7 +2586,6 @@
     W.closeMenuButtons();
     closeSelects();
     closeTypeMenus();
-    closeAskMenus();
     if (liveActive() && session.menu) {
       session.menu = null;
       renderLive();
@@ -2795,13 +2786,6 @@
         event.preventDefault();
         closeSelects();
         openSelect.focus();
-        return;
-      }
-      const openAskMenu = root.querySelector('.rx-ask-more[aria-expanded="true"]');
-      if (openAskMenu) {
-        event.preventDefault();
-        closeAskMenus();
-        openAskMenu.focus();
         return;
       }
       if (liveActive()) {
