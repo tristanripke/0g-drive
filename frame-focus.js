@@ -2,37 +2,104 @@
   const W = window.Web;
   const ROWS = "tr, .tile, .folder-tile";
   const NAMES = ".fname-btn, .folder-open, .tile-media";
-  const PREFERRED = '[role="option"][aria-selected="true"], input:not([type="hidden"], [type="checkbox"], [type="radio"], [readonly], :disabled), textarea:not([readonly], :disabled)';
+  const HOLDERS = "[data-file-id], [data-folder-path]";
+  const REGIONS = ".modal-backdrop, .rx-assist, .rx-selbar, .rx-drawer, .rx-toasts, .sidebar, .header, .rx-bar, .rx-pane, main";
+  const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
+  const PREFERRED = '[aria-current="page"], [role="option"][aria-selected="true"], input:not([type="hidden"], [type="checkbox"], [type="radio"], [readonly], :disabled), textarea:not([readonly], :disabled)';
+  const LAYERS = [
+    [".modal-backdrop", '.modal-backdrop [aria-modal="true"]'],
+    [".nav-backdrop", ".sidebar.open"],
+    [".rx-ask-scrim", ".rx-assist"],
+  ];
+  const BACKDROPS = LAYERS.map(([backdrop]) => backdrop).join(", ");
 
-  const signature = (element) => `${element.cloneNode(false).outerHTML}${element.textContent.trim()}`;
-  const rowKey = (element) => element.closest(ROWS)?.querySelector(NAMES)?.getAttribute("title") ?? null;
+  const visible = (element) => Boolean(element) && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
+  const shown = (element) => visible(element) && !element.closest("[inert]");
+  const tabbables = (box) => [...box.querySelectorAll(FOCUSABLE)].filter((element) => !element.disabled && element.tabIndex >= 0 && shown(element));
+  const nameOf = (element) => (element.getAttribute("aria-label") || element.textContent || "").trim();
+  const kindOf = (element) => [element.tagName, element.getAttribute("type") || "", element.getAttribute("role") || "", element.classList[0] || ""].join(" ");
+  const regionOf = (element) => {
+    const region = element.closest(REGIONS);
+    return region ? `${region.tagName} ${region.classList[0] || ""}` : "";
+  };
+  const holderOf = (element) => {
+    const holder = element.closest(HOLDERS);
+    return holder ? `${holder.dataset.fileId ?? ""}|${holder.dataset.folderPath ?? ""}` : "";
+  };
   const namedRows = (root) => [...root.querySelectorAll(ROWS)].filter((row) => row.querySelector(NAMES));
-  const peers = (root, sig, key) => [...root.querySelectorAll("*")].filter((element) => rowKey(element) === key && signature(element) === sig);
-  const shown = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden" && !element.closest("[inert]");
-  const tabbables = (box) => [...box.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter((element) => !element.disabled && element.tabIndex >= 0 && shown(element));
-  const dialogOf = (root) => (root.querySelector(".spec-page") ? null : root.querySelector('.modal-backdrop [aria-modal="true"]'));
+  const peers = (root, place) => [...root.querySelectorAll(FOCUSABLE)].filter((element) => kindOf(element) === place.kind && regionOf(element) === place.region && holderOf(element) === place.holder);
+  const typed = (element) => element.matches?.('input:not([type="checkbox"], [type="radio"]), textarea');
+
+  function take(element, place) {
+    if (!element) return false;
+    element.focus({ preventScroll: true });
+    if (element.ownerDocument.activeElement !== element) return false;
+    if (place?.caret && typed(element)) element.setSelectionRange(place.caret[0], place.caret[1]);
+    return true;
+  }
+
+  function dialogOf(root) {
+    if (root.querySelector(".spec-page")) return null;
+    for (const [backdrop, surface] of LAYERS) {
+      const layer = root.querySelector(surface);
+      if (layer && visible(root.querySelector(backdrop))) return layer;
+    }
+    return null;
+  }
+
+  function intoDialog(root) {
+    const dialog = dialogOf(root);
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const preferred = [...dialog.querySelectorAll(PREFERRED)].filter(shown);
+    [...preferred, ...tabbables(dialog)].some((element) => take(element));
+  }
 
   W.focus = {
     dialogOf,
+    intoDialog,
+    keyOf: (element) => `${kindOf(element)}|${regionOf(element)}|${holderOf(element)}`,
     place(root, element) {
       if (!element || element === root || !root.contains(element)) return null;
-      const sig = signature(element);
-      const key = rowKey(element);
+      const place = { id: element.id, kind: kindOf(element), region: regionOf(element), holder: holderOf(element), name: nameOf(element) };
       const row = element.closest(ROWS);
-      return { sig, key, ordinal: peers(root, sig, key).indexOf(element), row: row ? namedRows(root).indexOf(row) : -1 };
+      return {
+        ...place,
+        ordinal: peers(root, place).indexOf(element),
+        row: row ? namedRows(root).indexOf(row) : -1,
+        caret: typed(element) ? [element.selectionStart, element.selectionEnd] : null,
+      };
+    },
+    restore(root, place) {
+      if (!place) return false;
+      const found = peers(root, place);
+      const byId = place.id ? root.querySelector(`#${CSS.escape(place.id)}`) : null;
+      const byName = [...root.querySelectorAll(FOCUSABLE)].find((element) => element.tagName === place.kind.split(" ")[0] && nameOf(element) === place.name && regionOf(element) === place.region && holderOf(element) === place.holder);
+      const byOrder = found[Math.min(place.ordinal, found.length - 1)];
+      const rows = namedRows(root);
+      const sameRow = place.row >= 0 && rows.length ? rows[Math.min(place.row, rows.length - 1)].querySelector(NAMES) : null;
+      return [byId, byName, byOrder, sameRow].some((element) => take(element, place));
     },
     back(root, place) {
-      const found = place ? peers(root, place.sig, place.key) : [];
-      const rows = namedRows(root);
-      const sameRow = place && place.row >= 0 ? rows[Math.min(place.row, rows.length - 1)]?.querySelector(NAMES) : null;
-      const target = found[Math.min(place?.ordinal ?? 0, found.length - 1)] ?? sameRow ?? root.querySelector(`.rx-files :is(${NAMES})`);
-      target?.focus();
+      return W.focus.restore(root, place) || take(root.querySelector(`.rx-files :is(${NAMES})`));
     },
-    intoDialog(root) {
+    first(root, selectors) {
+      return selectors.some((selector) => [...root.querySelectorAll(selector)].some((element) => shown(element) && take(element)));
+    },
+    hold(root) {
+      for (const element of root.querySelectorAll("[data-held]")) {
+        element.inert = false;
+        delete element.dataset.held;
+      }
       const dialog = dialogOf(root);
-      if (!dialog || dialog.contains(document.activeElement)) return;
-      const preferred = [...dialog.querySelectorAll(PREFERRED)].find(shown);
-      (preferred ?? tabbables(dialog)[0])?.focus();
+      if (!dialog) return;
+      for (let node = dialog; node.parentElement && node !== root; node = node.parentElement) {
+        for (const sibling of node.parentElement.children) {
+          if (sibling === node || sibling.matches(BACKDROPS) || sibling.inert) continue;
+          sibling.inert = true;
+          sibling.dataset.held = "";
+        }
+      }
+      intoDialog(root);
     },
     trap(root, event) {
       const dialog = dialogOf(root);

@@ -35,6 +35,11 @@
 
   --stage-bg: #121218;
   --stage-pad: 24px;
+  --nav-toggle-size: 48px;
+  --nav-toggle-inset: 16px;
+  --nav-toggle-icon: 20px;
+  --nav-toggle-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --nav-drawer-gap: 56px;
 
   --device-bezel: #050506;
   --device-btn: #2a2a2e;
@@ -236,3 +241,18 @@ html.window #root > .app { min-height: 100%; }
 .review-panel button:hover { background: var(--panel-btn-hover); }
 .review-panel button.on { border-color: var(--panel-btn-on-line); background: var(--panel-btn-on-bg); color: var(--panel-btn-on-text); font-weight: 600; }
 .review-panel button:focus-visible { outline: var(--panel-focus-w) solid var(--panel-focus); outline-offset: var(--panel-focus-offset); }
+.review-nav-toggle { display: none; }
+@media (max-width: 760px) {
+  .review-stage { inset: 0; width: 100%; }
+  .review-panel { width: min(var(--panel-width), calc(100% - var(--nav-drawer-gap))); visibility: hidden; transform: translateX(-100%); }
+  html.review-nav-open .review-panel { visibility: visible; transform: none; }
+  .review-panel .review-list { padding-bottom: calc(var(--nav-toggle-size) + var(--nav-toggle-inset) * 2 + env(safe-area-inset-bottom)); }
+  .review-nav-toggle {
+    position: fixed; z-index: 401; left: var(--nav-toggle-inset); bottom: calc(var(--nav-toggle-inset) + env(safe-area-inset-bottom));
+    display: grid; place-items: center; width: var(--nav-toggle-size); height: var(--nav-toggle-size); padding: 0;
+    border: var(--panel-hairline) solid var(--panel-line); border-radius: var(--panel-btn-radius);
+    background: var(--panel-bg); color: var(--panel-text); box-shadow: var(--nav-toggle-shadow); cursor: pointer;
+  }
+  .review-nav-toggle svg { width: var(--nav-toggle-icon); height: var(--nav-toggle-icon); }
+  .review-nav-toggle:focus-visible { outline: var(--panel-focus-w) solid var(--panel-focus); outline-offset: var(--panel-focus-offset); }
+}

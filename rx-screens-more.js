@@ -4,7 +4,7 @@
   const drive = { crumbs: [["My drive", "c-list"]], actions: RX.driveActions(), view: "list" };
   const over = (overlay, options = {}) => RX.page({ bar: drive, body: RX.list(), overlay, ...options });
   const firstOver = (overlay, options = {}) => RX.page({ sidebar: { folders: [], trash: 0 }, bar: drive, body: RX.list({ files: W.files.slice(0, 4), folders: [] }), overlay, ...options });
-  const dialog = (inner, label, className = "modal") => `<div class="modal-backdrop"><div class="${className}" role="dialog" aria-modal="true" aria-label="${label}">${inner}</div></div>`;
+  const dialog = RX.dialog;
   const seg = (options, chosen, label) => `<div class="rx-seg" role="radiogroup" aria-label="${label}">${options.map((option) => `<button role="radio" aria-checked="${option === chosen}" tabindex="${option === chosen ? 0 : -1}">${option}</button>`).join("")}</div>`;
   const ENDS = "12/18/2026, 9:52 AM";
 
@@ -95,9 +95,9 @@
     { ...earlier, icon: "tag", text: "Tagged 2 files with Contracts.", time: "9:15 AM" },
   ];
   RX.seedActivity = entries;
-  const activityBar = (failed) => ({ crumbs: [["Activity"]], actions: `${failed ? RX.check("Failures only", { text: "Failures only" }) : ""}<button class="btn small">${W.icon("sync")}Check now</button>` });
+  const activityBar = (failed) => ({ crumbs: [["Activity"]], place: "Checked at 9:41 AM", actions: `${failed ? RX.check("Failures only", { text: "Failures only" }) : ""}<button class="btn small">${W.icon("sync")}Check now</button>` });
   for (const name of ["c-activity", "c-activity-phone"]) W.define(name, () => RX.page({ sidebar: { view: "activity", attention: 1 }, bar: activityBar(true), body: RX.activity(entries) }));
-  W.define("c-activity-empty", () => RX.page({ sidebar: { view: "activity" }, bar: activityBar(false), body: RX.empty({ glyph: "activity", text: "Uploads, moves, and shared links will appear here." }) }));
+  W.define("c-activity-empty", () => RX.page({ sidebar: { view: "activity" }, bar: activityBar(false), body: RX.empty({ glyph: "activity", text: "Uploads, moves and links show here." }) }));
 
   const ok = (text) => `<span class="sec-ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${text}</span>`;
   const row = (label, value, act = "") => `<div class="rx-row${act ? "" : " rx-row-no-act"}"><div class="rx-row-info"><dt>${label}</dt>${value !== "" ? `<dd>${value}</dd>` : ""}</div>${act ? `<dd class="rx-act">${act}</dd>` : '<dd class="rx-act"></dd>'}</div>`;
@@ -109,8 +109,8 @@
   ]);
   const network = (target) => section("network", "Network", "", [row("Chain", "0G Galileo Testnet (16602) · Storage V2", '<a class="btn small" href="#" target="_blank" rel="noreferrer">Get testnet 0G</a>')], target);
   const settings = (target, email = "ana@example.com") => `<div class="rx-settings">
-    ${section("account", "Account and funds", "Your 0G Storage account stores your files and covers storage costs.", [
-      row("Account", `${ok("Active")} · ${email}`, `<button class="btn small" aria-label="Copy account ID"${W.go("c-copied")}>${labelPair("Copy account ID", "Copy ID")}</button>`),
+    ${section("account", "Account and funds", "", [
+      row("Account", `${ok("Active")} · ${email}`, `<button class="btn small"${W.go("c-copied")}>${labelPair("Copy account ID", "Copy ID")}</button>`),
       row("Balance", `<strong>$4.82</strong> <span class="muted">· about 3 weeks left<span class="rx-wide-label"> at current usage</span></span>`, `<button class="btn small primary"${W.go("c-add-funds")}>Add funds</button>`),
       row("Wallet", `<span class="rx-wallet-val"><span class="rx-wallet-addr"><code title="0x5b2e8c7d19a4f03b6e21c58d7a90b4e3f141d9a0">0x5b2e8c…41d9a0</code>${RX.tipButton({ icon: "copy", label: "Copy wallet address", go: "c-copied-wallet" }).replace("data-tip=", 'title="Copy wallet address" data-tip=')}</span><span class="muted rx-wallet-bal">· 0.2500 0G</span></span>`, `<button class="btn small" aria-label="Switch wallet or account"${W.go("c-wallet-picker")}>${labelPair("Switch wallet or account", "Switch")}</button>`),
       row("Session", "This browser", `<button class="btn small danger"${W.go("c-start")}>Disconnect</button>`),
@@ -131,7 +131,7 @@
   W.define("c-copied", () => settingsPage(settings(), { bottom: RX.toasts([{ text: "Account ID copied" }]) }));
   W.define("c-copied-wallet", () => settingsPage(settings(), { bottom: RX.toasts([{ text: "Wallet address copied" }]) }));
   W.define("c-settings-read-only", () => settingsPage(`<div class="rx-settings">${section("account", "Account and funds", "", [
-    row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small" aria-label="Copy account ID"${W.go("c-copied")}>${labelPair("Copy account ID", "Copy ID")}</button>`),
+    row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small"${W.go("c-copied")}>${labelPair("Copy account ID", "Copy ID")}</button>`),
     row("This drive", '<span class="muted">Removes the drive key from this device.</span>', `<button class="btn small"${W.go("c-start")}>Close this drive</button>`),
     row("Delete everything", '<span class="muted">Permanently deletes all files in this account and stops storage charges. This cannot be undone.</span>', `<button class="btn small danger"${W.go("c-lost-delete")}>Delete everything…</button>`),
   ])}${section("security", "Security and recovery", "", [row("Key file", '<span class="muted">Anyone with this file can read all your files. Store it offline.</span>', '<button class="btn small">Export</button>')])}${section("search", "Search and on-device AI", "", [`<div class="rx-row rx-row-toggle"><div class="rx-row-info"><dt>${RX.check("Smart search and organize", { text: "Smart search and organize" })}</dt><dd class="muted">When off, search matches file names only. When on, downloads about 250 MB of models once and runs them on this device.</dd></div></div>`])}${appearance()}${network()}</div>`, { header: { pills: [pills.readOnly, pills.testnet] }, sidebar: { ...readOnlySidebar, view: "settings" } }));

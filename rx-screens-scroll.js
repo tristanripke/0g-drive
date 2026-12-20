@@ -56,7 +56,7 @@
       question: "How do I share a file with someone who has no wallet?",
       steps: ["Searched the user guide for “share link”", "Read docs/user-guide.md (lines 142 to 158)"],
       answer: `<ol><li>Choose <strong>Share</strong> in the row of the file.</li><li>Choose how long the link works: 1, 3 or 7 days.</li><li>Copy the link and send it. It opens in any browser, with no wallet.</li></ol><p>Downloads through the link are paid from your 0G Storage account. ${cite("User guide, lines 142 to 158")}</p>`,
-      meta: "2 steps · 6,377 tokens · about 0.074 0G",
+      meta: "6,377 tokens · about 0.074 0G",
     },
     {
       question: "Can I upload a whole folder from my computer?",
@@ -66,8 +66,8 @@
     {
       question: "What does it cost to store a file?",
       steps: ["Searched the 0G Storage docs for “storage fee”", "Read docs/storage-fees.md (lines 12 to 40)", "Read the balance of your 0G Storage account"],
-      answer: `<p>You pay once, when the file is uploaded. The fee follows the size of the file after encryption. ${cite("Storage fees, lines 12 to 40")}</p><table><thead><tr><th scope="col">Size</th><th scope="col">Fee on Galileo Testnet</th></tr></thead><tbody><tr><td>10 MB</td><td>about 0.002 0G</td></tr><tr><td>1 GB</td><td>about 0.2 0G</td></tr><tr><td>10 GB</td><td>about 2 0G</td></tr></tbody></table><p>The upload drawer shows the exact fee before you confirm.</p>`,
-      meta: "3 steps · 8,615 tokens · about 0.099 0G",
+      answer: `<p>You pay once, when the file is uploaded. The fee follows the size of the file after encryption. ${cite("Storage fees, lines 12 to 40")}</p><table><thead><tr><th scope="col">Size</th><th scope="col">Fee on Galileo Testnet</th></tr></thead><tbody><tr><td>10 MB</td><td>about 0.002 0G</td></tr><tr><td>1 GB</td><td>about 0.2 0G</td></tr><tr><td>10 GB</td><td>about 2 0G</td></tr></tbody></table>`,
+      meta: "8,615 tokens · about 0.099 0G",
     },
     {
       question: "How can I check that a file is really stored?",
@@ -85,7 +85,7 @@
       question: "Summarise what I should do this week to keep my drive safe.",
       steps: ["Read the settings of your drive", "Read docs/user-guide.md (lines 101 to 109)"],
       answer: `<ol><li><strong>Set a recovery password</strong> in Settings under Security. Your drive has none yet.</li><li><strong>Export a key file</strong> and store it offline, away from your computer.</li><li><strong>Add funds</strong> before your balance runs low, so uploads do not stop.</li><li><strong>Check your shared links</strong>. Two links end in 3 days.</li></ol><p>None of these steps moves or changes your files. ${cite("User guide, lines 101 to 109")}</p>`,
-      meta: "2 steps · 9,116 tokens · about 0.105 0G",
+      meta: "9,116 tokens · about 0.105 0G",
     },
   ];
   const START_AT = 4;

@@ -21,6 +21,14 @@
   let beforeModal = null;
   let beforeAsk = null;
   let tagState = null;
+  let renderedPlace = null;
+  let renderedSelection = 0;
+  const PLACE_TARGET = '.rx-bar .crumb[aria-current="page"]';
+  const SELECT_ALL = '.rx-pane [data-select-all="1"]';
+  const LIST_START = '.rx-pane :is(thead input[type="checkbox"], .fname-btn, .folder-open, .tile-media)';
+  const ASK_TARGET = [".rx-assist .rx-ask-field textarea", ".rx-assist #ask-api-key", ".rx-assist .rx-ask-close", ".rx-assist .rx-ask-vw-head .rx-ask-icon"];
+  const ASK_OPENER = [".header .rx-ask", ".nav-toggle"];
+  const openAsk = () => W.focus.first(root, W.focus.dialogOf(root)?.matches(".rx-assist") ? [".rx-assist #ask-title", ...ASK_TARGET] : ASK_TARGET);
   const ASK_STATES = new Set(["c-ask-setup", "c-ask-empty", "c-ask", "c-ask-source", "c-list-long-ask", "c-ask-latest", "c-grid-long-ask", "c-list-long-ask-1920"]);
   const liveEnabled = inShell && W.look !== "upstream";
   const TOAST_AUTO_MS = 12000;
@@ -196,7 +204,7 @@
         question: W.esc(q),
         steps: ["Searched the user guide for “backup redundancy storage nodes”", "Read docs/user-guide.md (lines 42 to 52)"],
         answer: `<p>Your files are encrypted on your device and erasure-coded across independent 0G Storage nodes so they remain available even if nodes go offline. ${RX.askCite("User guide, lines 42 to 52", "backup")}</p><p>To back up access to your drive key, set a <strong>recovery password</strong> or export a <strong>key file</strong> in <strong>Settings</strong>.</p>`,
-        meta: "2 steps · 5,410 tokens · about 0.062 0G",
+        meta: "5,410 tokens · about 0.062 0G",
       };
     }
     if (/fund|balance|pay|cost|stripe|testnet|deposit/.test(low)) {
@@ -204,7 +212,7 @@
         question: W.esc(q),
         steps: ["Searched the user guide for “add funds storage account”", "Read docs/user-guide.md (lines 68 to 78)"],
         answer: `<p>Open <strong>Settings</strong>, go to <strong>Account and funds</strong>, and choose <strong>Add funds</strong> to top up by card. ${RX.askCite("User guide, lines 68 to 78", "funds")}</p><p>On testnet, copy your <strong>Account ID</strong> to request testnet funds from 0G.</p>`,
-        meta: "2 steps · 4,890 tokens · about 0.056 0G",
+        meta: "4,890 tokens · about 0.056 0G",
       };
     }
     if (/verify|proof|pora|stored|merkle|hash/.test(low)) {
@@ -212,7 +220,7 @@
         question: W.esc(q),
         steps: ["Searched architecture docs for “verify proof stored PoRA”", "Read docs/architecture.md (lines 21 to 31)"],
         answer: `<p>0G Storage nodes submit on-chain <strong>Proof of Random Access (PoRA)</strong> proofs against each file’s Merkle root hash. ${RX.askCite("Architecture, lines 21 to 31", "verify")}</p><p>When you download a file, 0G Drive checks that root hash before decrypting.</p>`,
-        meta: "2 steps · 6,120 tokens · about 0.071 0G",
+        meta: "6,120 tokens · about 0.071 0G",
       };
     }
     if (/recover|wallet|password|lose|lost/.test(low)) {
@@ -220,14 +228,14 @@
         question: W.esc(q),
         steps: ["Searched the user guide for “lost wallet recovery password”", "Read docs/user-guide.md (lines 104 to 114)", "Highlighted Security and recovery in your drive"],
         answer: `<p>Set a <strong>recovery password</strong> in <strong>Settings</strong> under Security and recovery while you still have your wallet. ${RX.askCite("User guide, lines 104 to 114", "recovery")}</p><ol><li>Choose <strong>Lost access to your wallet?</strong> on the start screen.</li><li>Sign in with your email, wallet address, and recovery password to open read-only.</li></ol>`,
-        meta: "3 steps · 7,184 tokens · about 0.083 0G",
+        meta: "7,184 tokens · about 0.083 0G",
       };
     }
     return {
       question: W.esc(q),
       steps: [`Searched 0G Drive docs for “${W.esc(q.slice(0, 48))}”`, "Read docs/user-guide.md (lines 104 to 114)"],
       answer: `<p>0G Drive encrypts every file locally before storing it on 0G Storage, and your drive key never leaves your device unencrypted. ${RX.askCite("User guide, lines 104 to 114", "recovery")}</p><p>You can manage recovery, funds, and on-device search settings in <strong>Settings</strong>.</p>`,
-      meta: "2 steps · 5,120 tokens · about 0.059 0G",
+      meta: "5,120 tokens · about 0.059 0G",
     };
   }
 
@@ -293,6 +301,7 @@
       ],
       activity: (W.rx?.seedActivity || []).map((entry) => ({ ...entry })),
       failuresOnly: false,
+      checkedAt: "9:41 AM",
       view: "drive",
       folder: "",
       layout: "list",
@@ -301,6 +310,7 @@
       selected: new Set(),
       selectionAnchorId: null,
       selectionAnchorIdx: -1,
+      lastToggled: null,
       searchQuery: "",
       searchOpen: false,
       navOpen: false,
@@ -680,8 +690,8 @@
     const seg = (options, chosen, label) => `<div class="rx-seg" role="radiogroup" aria-label="${label}">${options.map((option) => `<button role="radio" aria-checked="${option === chosen}" tabindex="${option === chosen ? 0 : -1}">${option}</button>`).join("")}</div>`;
     const weeks = Math.max(1, Math.round(session.balance / 1.5));
     return `<div class="rx-settings">
-      ${section("account", "Account and funds", "Your 0G Storage account stores your files and covers storage costs.", [
-        row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small" aria-label="Copy account ID" data-action="copy-account-id">${labelPair("Copy account ID", "Copy ID")}</button>`),
+      ${section("account", "Account and funds", "", [
+        row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small" data-action="copy-account-id">${labelPair("Copy account ID", "Copy ID")}</button>`),
         row("Balance", `<strong>$${session.balance.toFixed(2)}</strong> <span class="muted">· about ${weeks} weeks left<span class="rx-wide-label"> at current usage</span></span>`, '<button class="btn small primary" data-action="open-add-funds">Add funds</button>'),
         row("Wallet", `<span class="rx-wallet-val"><span class="rx-wallet-addr"><code title="0x5b2e8c7d19a4f03b6e21c58d7a90b4e3f141d9a0">0x5b2e8c…41d9a0</code><button class="rx-more rx-tip" aria-label="Copy wallet address" title="Copy wallet address" data-tip="Copy wallet address" data-action="copy-wallet">${RX.icon("copy")}</button></span><span class="muted rx-wallet-bal">· 0.2500 0G</span></span>`, `<button class="btn small" aria-label="Switch wallet or account"${W.go("c-wallet-picker")}>${labelPair("Switch wallet or account", "Switch")}</button>`),
         row("Session", "This browser", `<button class="btn small danger"${W.go("c-start")}>Disconnect</button>`),
@@ -700,8 +710,30 @@
     </div>`;
   }
 
+  function selectionEndTarget(endedSelection) {
+    if (!endedSelection) return [];
+    const toggled = session.lastToggled ? [`[data-file-id="${CSS.escape(session.lastToggled)}"] input[type="checkbox"]`] : [];
+    return [...toggled, SELECT_ALL];
+  }
+
+  function keepFocus(kept, { moved, fromModal, fromSidebar, endedSelection }) {
+    if (fromModal && modalOpener) {
+      const opener = modalOpener;
+      modalOpener = null;
+      if (W.focus.restore(root, opener)) return;
+    }
+    if (moved && !fromSidebar && W.focus.first(root, [PLACE_TARGET])) return;
+    if (W.focus.restore(root, kept)) return;
+    W.focus.first(root, moved ? [PLACE_TARGET] : [...selectionEndTarget(endedSelection), LIST_START, PLACE_TARGET]);
+  }
+
   function renderLive({ focus = null, scrollAsk = false, initial = false } = {}) {
     const RX = W.rx;
+    const active = document.activeElement;
+    const kept = focus || initial ? null : W.focus.place(root, active);
+    const fromModal = Boolean(kept && active.closest(".modal-backdrop"));
+    const fromSidebar = Boolean(kept && active.closest(".sidebar"));
+    const restoreView = initial ? null : W.view.keep(root);
     const menuFor = session.menu ? session.menu.id : null;
     const selectedArr = [...session.selected];
     const failedCount = session.activity.filter((e) => e.failed).length;
@@ -784,10 +816,10 @@
     } else if (session.view === "activity") {
       const hasFailed = session.activity.some((e) => e.failed);
       const list = session.failuresOnly ? session.activity.filter((e) => e.failed) : session.activity;
-      bar = { crumbs: [["Activity"]], actions: `${hasFailed ? RX.check("Failures only", { text: "Failures only", checked: session.failuresOnly, attrs: 'data-action="failures-only"' }) : ""}<button class="btn small" data-action="check-now">${W.icon("sync")}Check now</button>` };
+      bar = { crumbs: [["Activity"]], place: `Checked at ${session.checkedAt}`, actions: `${hasFailed ? RX.check("Failures only", { text: "Failures only", checked: session.failuresOnly, attrs: 'data-action="failures-only"' }) : ""}<button class="btn small" data-action="check-now">${W.icon("sync")}Check now</button>` };
       body = list.length
         ? RX.activity(list)
-        : RX.empty({ glyph: "activity", text: session.failuresOnly ? "No failed activity." : "Uploads, moves, and shared links will appear here." });
+        : RX.empty({ glyph: "activity", text: session.failuresOnly ? "No failed activity." : "Uploads, moves and links show here." });
     } else if (session.view === "settings") {
       bar = { crumbs: [["Settings"]] };
       body = renderLiveSettings();
@@ -844,6 +876,7 @@
     const assist = session.ask.open ? RX.assist({ mode: session.ask.mode, turns: session.ask.turns, source: session.ask.source }) : "";
     const overlay = renderLiveModal();
     root.innerHTML = RX.page({ header, sidebar, bar, body, assist, overlay, bottom, classes });
+    W.floatActions.place(root);
     if (session.typeMenuOpen) {
       const typeWrap = root.querySelector(".rx-type-wrap");
       if (typeWrap) {
@@ -880,15 +913,23 @@
     current = reportStateForSession();
     currentArgs = undefined;
     if (inShell) window.parent.postMessage({ source: "0gdrive-web-review", state: current, standalone: false }, "*");
+    const place = `${session.view}|${session.folder}|${session.searchQuery}`;
+    const moved = renderedPlace !== null && place !== renderedPlace;
+    renderedPlace = place;
+    const endedSelection = renderedSelection > 0 && session.selected.size === 0;
+    renderedSelection = session.selected.size;
+    if (restoreView && !moved) restoreView();
     if (typeof focus === "function") focus();
-    else if (typeof focus === "string") root.querySelector(focus)?.focus({ preventScroll: true });
+    else if (focus) W.focus.first(root, [focus].flat());
     else if (session.modal) {
       if (session.modal.type === "new-folder") root.querySelector("#new-folder-name")?.focus();
       else if (session.modal.type === "rename-file") { const inp = root.querySelector("#rename-name"); inp?.focus(); inp?.select(); }
       else if (session.modal.type === "rename-folder") { const inp = root.querySelector("#rename-folder-name"); inp?.focus(); inp?.select(); }
-      else if (session.modal.type === "add-tag") { if (window.innerWidth > 760) root.querySelector("#rx-tag-q")?.focus({ preventScroll: true }); }
+      else if (session.modal.type === "add-tag") root.querySelector("#rx-tag-q")?.focus({ preventScroll: true });
       else W.focus.intoDialog(root);
-    }
+    } else if (kept) keepFocus(kept, { moved, fromModal, fromSidebar, endedSelection });
+    W.focus.hold(root);
+    W.view.reveal(document.activeElement);
     if (scrollAsk) {
       const log = root.querySelector(".rx-ask-log");
       if (log) log.scrollTop = log.scrollHeight;
@@ -899,7 +940,8 @@
   }
 
   function openLiveModal(modal) {
-    modalOpener = W.focus.place(root, document.activeElement);
+    const active = document.activeElement;
+    modalOpener = W.focus.place(root, active?.closest?.(".rx-menu") ? active.closest(".rx-anchor").querySelector(":scope > .rx-more") : active);
     session.menu = null;
     session.typeMenuOpen = false;
     setToast(null);
@@ -941,6 +983,7 @@
   function applyFileSelection(holder, event) {
     const id = holder.dataset.fileId;
     if (!id) return;
+    session.lastToggled = id;
     const items = getVisibleSelectableItems();
     const clickedIdx = items.indexOf(holder);
     const hasCtrlOrMeta = Boolean(event.ctrlKey || event.metaKey);
@@ -1354,8 +1397,11 @@
     session.ask.open = true;
     session.ask.hasKey = true;
     session.ask.mode = "chat";
-    session.ask.turns = [...session.ask.turns, buildAskTurn(q)];
-    renderLive({ scrollAsk: true });
+    const turn = buildAskTurn(q);
+    session.ask.turns = [...session.ask.turns, turn];
+    const answer = turn.answer.replace(/<button type="button" class="rx-ask-cite[\s\S]*?<\/button>|<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    session.announceText = `Answer ready: ${answer.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? answer}`;
+    renderLive({ scrollAsk: true, focus: ASK_TARGET });
   }
 
   function handleLiveRowCommand(commandLabel, { kind, fileId, folderPath }) {
@@ -1402,6 +1448,7 @@
 
   function show(state, args) {
     root.innerHTML = W.screens[state](args);
+    W.floatActions.place(root);
     for (const box of root.querySelectorAll("[data-indeterminate]")) box.indeterminate = true;
     initTagPicker();
     current = state;
@@ -1411,8 +1458,10 @@
       const size = W.size();
       Object.assign(root.style, { width: `${size.w}px`, height: `${size.h}px` });
     }
+    W.focus.hold(root);
   }
   W.show = show;
+  window.addEventListener("resize", () => W.focus.hold(root));
 
   function report(state) {
     requestAnimationFrame(() => window.MockupFrame.ready({ size: W.size(), state }));
@@ -1461,6 +1510,10 @@
     if (nowIsModal && !placed) W.focus.intoDialog(root);
     else if (prevWasModal && !nowIsModal && !placed) W.focus.back(root, modalOpener);
     if (!nowIsModal) modalOpener = null;
+    if (!root.contains(document.activeElement) || document.activeElement === root) {
+      if (!W.focus.restore(root, from)) W.focus.first(root, [PLACE_TARGET, LIST_START, "main :is(.btn.primary, button, a[href], input, textarea)"]);
+    }
+    W.focus.hold(root);
     announce();
     report(undefined);
   }
@@ -1477,9 +1530,10 @@
     if (state.startsWith("c-upload-cancelled-all")) return into(".rx-drawer-clear");
     if (MENU_PARENT[state]) return into(FIRST_ROW_MENU_ITEM);
     if (state === "c-add-tag") {
-      if (window.innerWidth > 760) root.querySelector("#rx-tag-q")?.focus({ preventScroll: true });
+      root.querySelector("#rx-tag-q")?.focus({ preventScroll: true });
       return true;
     }
+    if (ASK_STATES.has(state)) return openAsk();
     return false;
   }
 
@@ -1600,6 +1654,7 @@
 
   function closeAsk() {
     navigate(beforeAsk || "c-list");
+    W.focus.first(root, ASK_OPENER);
   }
 
   function closeMenu({ refocus = false } = {}) {
@@ -1619,6 +1674,7 @@
 
   function closeDrawer() {
     navigate(root.querySelector('.rx-nav-head [aria-label="Close navigation"]')?.dataset.go || "c-phone-list");
+    W.focus.first(root, [".nav-toggle"]);
   }
 
   function closeModal() {
@@ -1993,7 +2049,7 @@
     if (t.closest(".rx-ask-close, .rx-ask-scrim")) {
       event.preventDefault();
       session.ask.open = false;
-      renderLive({ focus: ".header .rx-ask" });
+      renderLive({ focus: ASK_OPENER });
       return true;
     }
     if (t.closest(".rx-ask") || t.closest('.sidebar .nav-item[data-go="c-ask"]')) {
@@ -2007,7 +2063,7 @@
         else if (!session.ask.turns.length) session.ask.mode = "empty";
         else session.ask.mode = "chat";
       }
-      renderLive();
+      renderLive(session.ask.open ? { focus: openAsk } : {});
       return true;
     }
     const selectClose = t.closest(".rx-select-backdrop");
@@ -2207,6 +2263,7 @@
     }
     if (t.closest('[data-action="check-now"]')) {
       event.preventDefault();
+      session.checkedAt = nowTime();
       setToast({ text: "Your drive is up to date" });
       renderLive();
       return true;
@@ -2321,6 +2378,7 @@
       if (checkInput.dataset.selectAll === "1") {
         const files = visibleFilesForSession();
         const allSelected = files.length > 0 && files.every((f) => session.selected.has(f.id));
+        session.lastToggled = null;
         if (allSelected) clearSelection();
         else {
           for (const f of files) session.selected.add(f.id);
@@ -2812,7 +2870,7 @@
             renderLive();
           } else {
             session.ask.open = false;
-            renderLive({ focus: ".header .rx-ask" });
+            renderLive({ focus: ASK_OPENER });
           }
           return;
         }
@@ -2969,11 +3027,10 @@
     const setLayouts = (query) => {
       for (const [key, value] of Object.entries(layoutValues)) if (value !== window.WebLayouts[key].fallback) query.set(key, value);
     };
-    if (window.matchMedia("(max-width: 760px)").matches) {
-      const direct = new URLSearchParams({ look: currentLook === "upstream" ? "upstream" : "0g-ai", theme, tint: "hint", state });
-      setLayouts(direct);
-      location.replace(`${location.pathname}?capture&shell&${direct.toString()}`);
-      return;
+    const onPhone = window.matchMedia("(max-width: 760px)").matches;
+    if (onPhone) {
+      viewport = "desktop";
+      explicitViewport = false;
     }
 
     const stage = document.createElement("div");
@@ -3065,6 +3122,25 @@
 
     const panel = document.createElement("aside");
     panel.className = "review-panel";
+    panel.id = "review-panel";
+    panel.setAttribute("aria-label", "Screens");
+    const navToggle = document.createElement("button");
+    navToggle.type = "button";
+    navToggle.className = "review-nav-toggle";
+    navToggle.setAttribute("aria-label", "Screens");
+    navToggle.setAttribute("aria-controls", panel.id);
+    navToggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+    const setNavOpen = (open) => {
+      html.classList.toggle("review-nav-open", open);
+      navToggle.setAttribute("aria-expanded", String(open));
+    };
+    setNavOpen(false);
+    navToggle.addEventListener("click", () => setNavOpen(!html.classList.contains("review-nav-open")));
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !html.classList.contains("review-nav-open")) return;
+      setNavOpen(false);
+      navToggle.focus();
+    });
     const controls = document.createElement("div");
     controls.className = "review-controls";
     const screenList = document.createElement("div");
@@ -3077,7 +3153,8 @@
     };
     const choose = (next) => {
       state = next;
-      if (widthOf(next) <= PHONE_WIDTH && viewport !== "phone") {
+      if (onPhone) setNavOpen(false);
+      if (!onPhone && widthOf(next) <= PHONE_WIDTH && viewport !== "phone") {
         viewport = "phone";
         applyViewport();
       }
@@ -3147,7 +3224,7 @@
 
     controls.append(
       ...group("Look", "review-switch review-look-switch", [["reimagined", "0G Drive refresh"], ["upstream", "Original"]].map(([id, label]) => button(label, id === currentLook, () => switchLook(id), { look: id }))),
-      ...group("Viewport", "review-switch review-viewport-switch", [["desktop", "Desktop"], ["tablet", "Tablet"], ["phone", "Phone"]].map(([id, label]) => button(label, id === viewport, () => switchViewport(id), { viewport: id }))),
+      ...(onPhone ? [] : group("Viewport", "review-switch review-viewport-switch", [["desktop", "Desktop"], ["tablet", "Tablet"], ["phone", "Phone"]].map(([id, label]) => button(label, id === viewport, () => switchViewport(id), { viewport: id })))),
       ...group("Theme", "review-switch review-theme-switch", [["dark", "Dark"], ["light", "Light"]].map(([id, label]) => button(label, id === theme, () => switchTheme(id), { theme: id }))),
       iconGroup,
     );
@@ -3167,7 +3244,7 @@
     frame.addEventListener("load", syncFrameViewport);
     window.addEventListener("resize", fitDevice);
     root.remove();
-    document.body.append(panel, stage);
+    document.body.append(panel, stage, navToggle);
     html.classList.add("review");
     html.style.colorScheme = theme;
     renderScreenList();

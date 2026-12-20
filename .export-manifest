@@ -7,6 +7,7 @@ fonts/albert-sans-latin-wght-normal.woff2
 fonts/inter-OFL.txt
 fonts/inter-latin-wght-normal.woff2
 frame-focus.js
+frame-view.js
 frame.js
 index.html
 look.js
@@ -15,6 +16,7 @@ parts.js
 reimagined.css
 rx-catalog.js
 rx-drawer-rise.js
+rx-fab-place.js
 rx-float-room.js
 rx-menu-button.js
 rx-move.js
