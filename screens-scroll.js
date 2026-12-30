@@ -1,6 +1,6 @@
 (function () {
   const W = window.Web;
-  const RX = W.rx;
+  const UI = W.ui;
 
   const ROWS = [
     ["board-minutes-december.pdf", "pdf", "1.8 MB"], ["harbour-panorama.jpg", "image", "6.2 MB"], ["supplier-contract-2027.docx", "doc", "212.4 KB"],
@@ -39,7 +39,7 @@
     "Recipes", "School", "Scans", "Taxes 2025", "Taxes 2026", "Travel", "Videos", "Work",
   ].map((name, index) => [name, `${(index * 7) % 23 + 2} files`, dateOf(index)]);
 
-  const cite = RX.askCite;
+  const cite = UI.askCite;
   const TURNS = [
     {
       question: "What is the difference between a recovery password and a key file?",
@@ -49,7 +49,7 @@
     },
     {
       question: "Which one should I set up first?",
-      answer: "<p>Set the recovery password first. With it, your email and your wallet address, you can open your drive read-only from any browser.</p><p>Export a key file afterwards and keep it offline, for example on a USB stick in a drawer.</p>",
+      answer: "<p>Set the recovery password first. With it, your email and your wallet address, you can open your drive with read and delete access from any browser.</p><p>Export a key file afterwards and keep it offline, for example on a USB stick in a drawer.</p>",
       meta: "4,410 tokens · about 0.051 0G",
     },
     {
@@ -60,13 +60,13 @@
     },
     {
       question: "Can I upload a whole folder from my computer?",
-      answer: "<p>Yes. Drag the folder onto the list of files, or choose <strong>Upload</strong> and select the folder. The folders inside it are kept.</p><ul><li>Each file is encrypted in your browser before it leaves your device.</li><li>The upload drawer at the bottom right shows each file and its state.</li><li>A file that fails stays in the drawer with the reason.</li></ul>",
+      answer: "<p>Yes. Drag the folder onto the list of files, or choose <strong>Upload</strong> and select the folder. The folders inside it are kept.</p><ul><li>Each file is encrypted in your browser before it leaves this device.</li><li>The upload drawer at the bottom right shows each file and its state.</li><li>A file that fails stays in the drawer with the reason.</li></ul>",
       meta: "3,958 tokens · about 0.046 0G",
     },
     {
       question: "What does it cost to store a file?",
       steps: ["Searched the 0G Storage docs for “storage fee”", "Read docs/storage-fees.md (lines 12 to 40)", "Read the balance of your 0G Storage account"],
-      answer: `<p>You pay once, when the file is uploaded. The fee follows the size of the file after encryption. ${cite("Storage fees, lines 12 to 40")}</p><table><thead><tr><th scope="col">Size</th><th scope="col">Fee on Galileo Testnet</th></tr></thead><tbody><tr><td>10 MB</td><td>about 0.002 0G</td></tr><tr><td>1 GB</td><td>about 0.2 0G</td></tr><tr><td>10 GB</td><td>about 2 0G</td></tr></tbody></table>`,
+      answer: `<p>Storage V2 charges ongoing USD rent of $0.0137 per TB-hour per copy across 5 copies (about $0.05 per GB per month). ${cite("Storage fees, lines 12 to 40")}</p><table><thead><tr><th scope="col">Size</th><th scope="col">Monthly cost</th></tr></thead><tbody><tr><td>1 GB</td><td>about $0.05</td></tr><tr><td>10 GB</td><td>about $0.50</td></tr><tr><td>100 GB</td><td>about $5.00</td></tr></tbody></table>`,
       meta: "8,615 tokens · about 0.099 0G",
     },
     {
@@ -82,33 +82,33 @@
       meta: "1 step · 6,902 tokens · about 0.080 0G",
     },
     {
-      question: "Summarise what I should do this week to keep my drive safe.",
+      question: "Summarize what I should do this week to keep my drive safe.",
       steps: ["Read the settings of your drive", "Read docs/user-guide.md (lines 101 to 109)"],
-      answer: `<ol><li><strong>Set a recovery password</strong> in Settings under Security. Your drive has none yet.</li><li><strong>Export a key file</strong> and store it offline, away from your computer.</li><li><strong>Add funds</strong> before your balance runs low, so uploads do not stop.</li><li><strong>Check your shared links</strong>. Two links end in 3 days.</li></ol><p>None of these steps moves or changes your files. ${cite("User guide, lines 101 to 109")}</p>`,
+      answer: `<ol><li><strong>Set a recovery password</strong> in Settings under Security. Your drive has none yet.</li><li><strong>Export a key file</strong> and store it offline, away from this device.</li><li><strong>Add funds</strong> before your balance runs low, so uploads do not stop.</li><li><strong>Check your shared links</strong>. Two links expire in 3 days.</li></ol><p>None of these steps moves or changes your files. ${cite("User guide, lines 101 to 109")}</p>`,
       meta: "9,116 tokens · about 0.105 0G",
     },
   ];
   const START_AT = 4;
 
-  const bar = (view, list, grid) => ({ crumbs: [["My drive"]], actions: RX.driveActions(), view, listGo: list, gridGo: grid });
-  const listPage = (ask, { list = "c-list-long", grid = "c-grid-long", sidebar = {}, latest = "" } = {}) => RX.page({
+  const bar = (view, list, grid) => ({ crumbs: [["My drive"]], actions: UI.driveActions(), view, listGo: list, gridGo: grid, suggest: { view: "files" } });
+  const listPage = (ask, { list = "list-long", grid = "grid-long", sidebar = {}, latest = "" } = {}) => UI.page({
     sidebar,
     bar: bar("list", list, grid),
-    body: RX.list({ files: FILES, folders: FOLDERS }),
-    assist: ask ? RX.assist({ turns: latest ? TURNS.map((turn, index) => ({ ...turn, start: index === START_AT })) : TURNS, latest }) : "",
+    body: UI.list({ files: FILES, folders: FOLDERS }),
+    assist: ask ? UI.assist({ turns: latest ? TURNS.map((turn, index) => ({ ...turn, start: index === START_AT })) : TURNS, latest }) : "",
   });
-  const gridPage = (ask) => RX.page({
-    bar: bar("grid", "c-list-long", "c-grid-long"),
-    body: RX.grid({ files: FILES, folders: FOLDERS }),
-    assist: ask ? RX.assist({ turns: TURNS }) : "",
+  const gridPage = (ask) => UI.page({
+    bar: bar("grid", "list-long", "grid-long"),
+    body: UI.grid({ files: FILES, folders: FOLDERS }),
+    assist: ask ? UI.assist({ turns: TURNS }) : "",
   });
 
-  W.define("c-list-long", () => listPage(false));
-  W.define("c-list-long-ask", () => listPage(true));
-  W.define("c-ask-latest", () => listPage(true, { latest: "c-list-long-ask" }));
-  W.define("c-grid-long", () => gridPage(false));
-  W.define("c-grid-long-ask", () => gridPage(true));
-  W.define("c-tree-long", () => listPage(false, { sidebar: { folders: TREE } }));
-  W.define("c-list-long-1920", () => listPage(false, { list: "c-list-long-1920" }));
-  W.define("c-list-long-ask-1920", () => listPage(true, { list: "c-list-long-1920" }));
+  W.define("list-long", () => listPage(false));
+  W.define("list-long-ask", () => listPage(true));
+  W.define("ask-latest", () => listPage(true, { latest: "list-long-ask" }));
+  W.define("grid-long", () => gridPage(false));
+  W.define("grid-long-ask", () => gridPage(true));
+  W.define("tree-long", () => listPage(false, { sidebar: { folders: TREE } }));
+  W.define("list-long-1920", () => listPage(false, { list: "list-long-1920" }));
+  W.define("list-long-ask-1920", () => listPage(true, { list: "list-long-1920" }));
 })();

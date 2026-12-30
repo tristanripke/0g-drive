@@ -21,6 +21,7 @@ Each icon is an unchanged copy of a file from the official brand assets of the w
 | --- | --- |
 | `wallet-icons/metamask.svg` | `MetaMask/MetaMask-icon-fox.svg` in the MetaMask logo pack on [metamask.io/assets](https://metamask.io/assets) |
 | `wallet-icons/rabby.svg` | `avatar.svg` in the Rabby brand assets, [RabbyHub/logo](https://github.com/RabbyHub/logo) |
+| `wallet-icons/phantom.svg` | `Phantom_SVG_Icon.svg` in the Phantom brand assets on [docs.phantom.com/resources/assets](https://docs.phantom.com/resources/assets) |
 | `wallet-icons/walletconnect.svg` | `Icon/Blue (Default)/Icon.svg` in the WalletConnect brand toolkit, [WalletConnect/walletconnect-assets](https://github.com/WalletConnect/walletconnect-assets) |
 
-MetaMask, Rabby and WalletConnect are trademarks of their owners, and their names and logos are used here only to show which wallet a button opens.
+MetaMask, Rabby, Phantom and WalletConnect are trademarks of their owners, and their names and logos are used here only to show which wallet a button opens.

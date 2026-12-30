@@ -122,6 +122,17 @@ html.review, html.review body { height: 100%; margin: 0; overflow: hidden; }
 .review-stage { position: fixed; inset: 0 0 0 var(--panel-width); width: calc(100% - var(--panel-width)); height: 100%; overflow: hidden; }
 .review-stage.is-framed { background: var(--stage-bg); }
 .review-app { width: 100%; height: 100%; border: 0; display: block; }
+.review-stage:not(.is-framed) .review-device {
+  position: static; width: 100%; height: 100%; padding: 0; border-radius: 0;
+  background: transparent; box-shadow: none; transform: none;
+}
+.review-stage:not(.is-framed) .review-device::before,
+.review-stage:not(.is-framed) .review-device::after,
+.review-stage:not(.is-framed) .review-statusbar,
+.review-stage:not(.is-framed) .review-gesturebar { display: none; }
+.review-stage:not(.is-framed) .review-viewport {
+  width: 100%; height: 100%; border-radius: 0; background: transparent;
+}
 
 .review-device {
   position: absolute; left: 50%; top: 50%; box-sizing: border-box; flex-shrink: 0; transform-origin: center center;

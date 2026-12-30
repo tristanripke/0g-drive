@@ -1,6 +1,6 @@
 (function () {
   const W = window.Web;
-  const RX = W.rx;
+  const UI = W.ui;
   const HERE = "";
   const DEEPEST = 4;
 
@@ -17,23 +17,23 @@
   const option = (path, { selected, isNew, isCurrent = path === HERE, isDisabled = isCurrent }) => {
     const note = isCurrent ? "Current folder" : isNew ? "New" : "";
     const place = path === HERE ? "" : `<span class="sr-only">, in ${W.esc(nameOf(parentOf(path)))}</span>`;
-    return `<button type="button" role="option" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" data-path="${W.esc(path)}" class="move-opt rx-depth-${Math.min(depthOf(path), DEEPEST)}${selected ? " selected" : ""}"${isDisabled ? ' aria-disabled="true"' : ""}${isNew ? " data-new" : ""}>${RX.folderGlyph(false)}<span class="move-name">${W.esc(nameOf(path))}</span>${place}${note ? `<span class="sr-only">, </span><span class="move-note">${note}</span>` : ""}</button>`;
+    return `<button type="button" role="option" aria-selected="${selected}" tabindex="${selected ? 0 : -1}" data-path="${W.esc(path)}" class="move-opt tree-depth-${Math.min(depthOf(path), DEEPEST)}${selected ? " selected" : ""}"${isDisabled ? ' aria-disabled="true"' : ""}${isNew ? " data-new" : ""}>${UI.folderGlyph(false)}<span class="move-name">${W.esc(nameOf(path))}</span>${place}${note ? `<span class="sr-only">, </span><span class="move-note">${note}</span>` : ""}</button>`;
   };
   const parentLabel = (path) => `New folder in “<span class="move-parent">${W.esc(nameOf(path))}</span>”`;
-  const newButton = (parent) => `<button type="button" class="btn small move-new"${W.go("c-move-new")}>${RX.icon("folderPlus")}<span>${parentLabel(parent)}</span></button>`;
+  const newButton = (parent) => `<button type="button" class="btn small move-new"${W.go("move-new")}>${UI.icon("folderPlus")}<span>${parentLabel(parent)}</span></button>`;
   const errorLine = (problem) => `<p class="error-text" id="move-new-error" role="alert">${W.icon("alert")}${problem}</p>`;
   const field = (parent, naming, problem) =>
-    `<div class="rx-field move-new-field"><label class="rx-field-label" for="move-new-name">${parentLabel(parent)}</label><div class="move-new-row"><input class="key-input rx-text" id="move-new-name" placeholder="Folder name" value="${W.esc(naming)}" maxlength="300" autocomplete="off" spellcheck="false"${problem ? ' aria-invalid="true" aria-describedby="move-new-error"' : ""}><button type="button" class="btn move-add"${naming.trim() && !problem ? "" : " disabled"}${W.go("c-move-added")}>Add</button><button type="button" class="btn ghost icon-only move-new-cancel" aria-label="Cancel new folder" title="Cancel new folder"${W.go("c-move")}>${W.icon("close")}</button></div><div class="rx-error" aria-live="polite">${problem ? errorLine(problem) : ""}</div></div>`;
+    `<div class="form-field move-new-field"><label class="form-field-label" for="move-new-name">${parentLabel(parent)}</label><div class="move-new-row"><input class="key-input item-text" id="move-new-name" placeholder="Folder name" value="${W.esc(naming)}" maxlength="300" autocomplete="off" spellcheck="false"${problem ? ' aria-invalid="true" aria-describedby="move-new-error"' : ""}><button type="button" class="btn move-add"${naming.trim() && !problem ? "" : " disabled"}${W.go("move-added")}>Add</button><button type="button" class="btn ghost icon-only move-new-cancel" aria-label="Cancel new folder" title="Cancel new folder"${W.go("move")}>${W.icon("close")}</button></div><div class="inline-error" aria-live="polite">${problem ? errorLine(problem) : ""}</div></div>`;
   const problemOf = (paths, parent, naming) => {
     const name = naming.trim();
     if (!name) return "";
-    if (name.includes("/")) return "The name can’t contain “/”.";
+    if (name.includes("/")) return "The name cannot contain “/”.";
     const taken = paths.some((path) => path !== HERE && parentOf(path) === parent && nameOf(path).toLowerCase() === name.toLowerCase());
     return taken ? `A folder named “${W.esc(name)}” already exists in ${where(parent)}.` : "";
   };
 
-  RX.moveDialog = ({ into, added = [], naming = null, title = "Move “lease-agreement.docx”", paths: basePaths = null, currentPath = HERE, disabledPaths = null } = {}) => {
-    const paths = ordered([...new Set([...[HERE, ...(basePaths || RX.folderPaths())], ...added])]);
+  UI.moveDialog = ({ into, added = [], naming = null, title = "Move “lease-agreement.docx”", paths: basePaths = null, currentPath = HERE, disabledPaths = null } = {}) => {
+    const paths = ordered([...new Set([...[HERE, ...(basePaths || UI.folderPaths())], ...added])]);
     const disabledSet = new Set(disabledPaths || [currentPath]);
     const defaultInto = into !== undefined && paths.includes(into) && !disabledSet.has(into)
       ? into
@@ -41,7 +41,7 @@
     const list = paths.map((path) => option(path, { selected: path === defaultInto, isNew: added.includes(path), isCurrent: path === currentPath, isDisabled: disabledSet.has(path) })).join("");
     const create = naming === null ? newButton(defaultInto) : field(defaultInto, naming, problemOf(paths, defaultInto, naming));
     const canMove = !disabledSet.has(defaultInto);
-    return `<div class="modal-backdrop"><form class="modal move-modal" role="dialog" aria-modal="true" aria-label="${W.esc(title)}"><h2>${W.esc(title)}</h2><div class="move-list" role="listbox" aria-label="Destination folder">${list}</div>${create}<div class="modal-actions"><button class="btn" type="button" data-action="close-modal"${W.go("c-list")}>Cancel</button><button class="btn primary" type="submit"${canMove ? W.go(added.includes(defaultInto) ? "c-moved-new" : "c-moved") : " disabled"}>Move here</button></div></form></div>`;
+    return `<div class="modal-backdrop"><form class="modal move-modal" role="dialog" aria-modal="true" aria-label="${W.esc(title)}"><h2>${W.esc(title)}</h2><div class="move-list" role="listbox" aria-label="Destination folder">${list}</div>${create}<div class="modal-actions"><button class="btn" type="button" data-action="close-modal"${W.go("list")}>Cancel</button><button class="btn primary" type="submit"${canMove ? W.go(added.includes(defaultInto) ? "moved-new" : "moved") : " disabled"}>Move here</button></div></form></div>`;
   };
 
   const openDialog = () => document.getElementById("root")?.querySelector(".move-modal");
@@ -53,7 +53,7 @@
     const input = modal.querySelector("#move-new-name");
     if (!input) return;
     const problem = problemOf(pathsOf(modal), chosenOf(modal).dataset.path, input.value);
-    const box = modal.querySelector(".move-new-field .rx-error");
+    const box = modal.querySelector(".move-new-field .inline-error");
     if (problem) {
       input.setAttribute("aria-invalid", "true");
       input.setAttribute("aria-describedby", "move-new-error");
@@ -114,16 +114,47 @@
     if (!chosen || chosen.getAttribute("aria-disabled") === "true") return;
     const addedPaths = options(modal).filter((element) => element.hasAttribute("data-new")).map((element) => element.dataset.path);
     if (W.onMoveCommit?.(chosen.dataset.path, addedPaths)) return;
-    W.navigate(chosen.hasAttribute("data-new") ? "c-moved-new" : "c-moved", { folder: nameOf(chosen.dataset.path) });
+    W.navigate(chosen.hasAttribute("data-new") ? "moved-new" : "moved", { folder: nameOf(chosen.dataset.path) });
   }
 
   const STEP = { ArrowDown: 1, ArrowUp: -1 };
+  let moveTyped = "";
+  let moveTypedAt = 0;
+  let moveTypedModal = null;
+
   function arrow(modal, from, key) {
     const open = options(modal).filter((element) => element.getAttribute("aria-disabled") !== "true");
     const index = open.indexOf(from);
     const next = key === "Home" ? open[0] : key === "End" ? open[open.length - 1] : open[Math.min(open.length - 1, Math.max(0, index + STEP[key]))];
     choose(modal, next);
     next.focus();
+    next.scrollIntoView({ block: "nearest" });
+  }
+
+  function typeAhead(modal, from, key) {
+    const open = options(modal).filter((element) => element.getAttribute("aria-disabled") !== "true");
+    if (!open.length) return false;
+    const now = Date.now();
+    if (moveTypedModal !== modal || now - moveTypedAt > 600) moveTyped = "";
+    if (key === " " && !moveTyped) return false;
+    moveTypedModal = modal;
+    moveTypedAt = now;
+    moveTyped += key;
+    const textOf = (element) => (element.querySelector(".move-name")?.textContent || element.textContent).trim().toLowerCase();
+    const start = open.indexOf(from) + (moveTyped.length === 1 ? 1 : 0);
+    const ordered = [...open.slice(start), ...open.slice(0, start)];
+    let hit = ordered.find((element) => textOf(element).startsWith(moveTyped));
+    if (!hit && moveTyped.length > 1 && key !== " ") {
+      moveTyped = key;
+      const singleStart = open.indexOf(from) + 1;
+      hit = [...open.slice(singleStart), ...open.slice(0, singleStart)].find((element) => textOf(element).startsWith(key));
+    }
+    if (hit) {
+      choose(modal, hit);
+      hit.focus();
+      hit.scrollIntoView({ block: "nearest" });
+    }
+    return true;
   }
 
   const behaviour = {
@@ -147,7 +178,9 @@
       if (event.key === "Escape" && modal.querySelector(".move-new-field")) endNaming(modal);
       else if (event.key === "Enter" && !event.isComposing && event.target.id === "move-new-name") add(modal);
       else if ((event.key in STEP || event.key === "Home" || event.key === "End") && event.target.matches?.(".move-opt")) arrow(modal, event.target, event.key);
-      else return false;
+      else if (event.target.matches?.(".move-opt") && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (!typeAhead(modal, event.target, event.key.toLowerCase())) return false;
+      } else return false;
       event.preventDefault();
       return true;
     },

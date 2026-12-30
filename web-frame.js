@@ -4,12 +4,21 @@
   const root = document.getElementById("root");
   const capture = W.query.has("capture");
   const inShell = W.query.has("shell");
-  const catalogs = [window.WebCatalog, window.RxCatalog];
-  const entries = catalogs.flat().flatMap((row) => row.screens);
+  const catalogFor = (look) => (look === "upstream" ? window.WebOriginalCatalog : window.WebCatalog);
+  const screensFor = (look) => (look === "upstream" ? window.WebOriginal.screens : W.screens);
+  const entriesFor = (look) => catalogFor(look).flatMap((row) => row.screens);
   const placementOf = (entry) => entry.find((item, index) => index > 0 && item !== null && typeof item === "object") || {};
-  const placements = new Map(entries.map((entry) => [entry[0], placementOf(entry)]));
-  const isListed = (state) => !placements.get(state)?.variantOf && !placements.get(state)?.under;
-  const listedEntryOf = (state) => placements.get(state)?.variantOf || placements.get(state)?.under || state;
+  const placementsMap = {
+    "0g-ai": new Map(entriesFor("0g-ai").map((entry) => [entry[0], placementOf(entry)])),
+    upstream: new Map(entriesFor("upstream").map((entry) => [entry[0], placementOf(entry)])),
+  };
+  const widthsMap = {
+    "0g-ai": new Map(entriesFor("0g-ai").map((entry) => [entry[0], entry[2] ?? 1280])),
+    upstream: new Map(entriesFor("upstream").map((entry) => [entry[0], entry[2] ?? 1280])),
+  };
+  const placementsFor = (look = W.look) => placementsMap[look === "upstream" ? "upstream" : "0g-ai"];
+  const isListed = (state, look = W.look) => !placementsFor(look).get(state)?.variantOf && !placementsFor(look).get(state)?.under;
+  const listedEntryOf = (state, look = W.look) => placementsFor(look).get(state)?.variantOf || placementsFor(look).get(state)?.under || state;
   const PHONE_WIDTH = 430;
   const MIN_HEIGHT = { 1280: 860, 1024: 768, 800: 700, 390: 844, 320: 640, 844: 390, 1920: 1080 };
   let current = null;
@@ -23,14 +32,14 @@
   let tagState = null;
   let renderedPlace = null;
   let renderedSelection = 0;
-  const PLACE_TARGET = '.rx-bar .crumb[aria-current="page"]';
-  const SELECT_ALL = '.rx-pane [data-select-all="1"]';
-  const LIST_START = '.rx-pane :is(thead input[type="checkbox"], .fname-btn, .folder-open, .tile-media)';
-  const ASK_TARGET = [".rx-assist .rx-ask-field textarea", ".rx-assist #ask-api-key", ".rx-assist .rx-ask-close", ".rx-assist .rx-ask-vw-head .rx-ask-icon"];
-  const ASK_OPENER = [".header .rx-ask", ".nav-toggle"];
-  const openAsk = () => W.focus.first(root, W.focus.dialogOf(root)?.matches(".rx-assist") ? [".rx-assist #ask-title", ...ASK_TARGET] : ASK_TARGET);
-  const ASK_STATES = new Set(["c-ask-setup", "c-ask-empty", "c-ask", "c-ask-source", "c-list-long-ask", "c-ask-latest", "c-grid-long-ask", "c-list-long-ask-1920"]);
-  const liveEnabled = inShell && W.look !== "upstream";
+  const PLACE_TARGET = '.action-bar .crumb[aria-current="page"]';
+  const SELECT_ALL = '.workspace-pane [data-select-all="1"]';
+  const LIST_START = '.workspace-pane :is(thead input[type="checkbox"], .fname-btn, .folder-open, .tile-media)';
+  const ASK_TARGET = [".assistant-panel .ask-field textarea", ".assistant-panel #ask-api-key", ".assistant-panel .ask-close-btn", ".assistant-panel .ask-vw-head .ask-icon"];
+  const ASK_OPENER = [".header .ask-btn", ".nav-toggle"];
+  const openAsk = () => W.focus.first(root, W.focus.dialogOf(root)?.matches(".assistant-panel") ? [".assistant-panel #ask-title", ...ASK_TARGET] : ASK_TARGET);
+  const ASK_STATES = new Set(["ask-setup", "ask-empty", "ask", "ask-source", "list-long-ask", "ask-latest", "grid-long-ask", "list-long-ask-1920"]);
+  const isLiveEnabled = () => inShell && W.look !== "upstream";
   const TOAST_AUTO_MS = 12000;
   let session = null;
   let toastTimer = null;
@@ -38,7 +47,14 @@
   let toastRemaining = TOAST_AUTO_MS;
   let toastStartedAt = 0;
   let toastPaused = false;
-  const liveActive = () => Boolean(liveEnabled && session?.active);
+  const liveActive = () => Boolean(isLiveEnabled() && session?.active);
+  const uploadTray = W.uploadTray.attach(root, {
+    current: () => (liveActive() ? session.drawer : null),
+    onClosed({ hadFocus }) {
+      session.drawer = null;
+      if (hadFocus) W.focus.first(root, [LIST_START, PLACE_TARGET]);
+    },
+  });
 
   function clearToastTimer() {
     if (toastTimer) {
@@ -99,7 +115,7 @@
       toastPaused = false;
       scheduleToastDismiss(session.toastId, TOAST_AUTO_MS);
     }
-    const toastEl = root.querySelector(".rx-toasts .toast");
+    const toastEl = root.querySelector(".toast-stack .toast");
     if (!toastEl) return;
     if (toastEl.matches(":hover") || toastEl.contains(document.activeElement)) pauseToastTimer();
     else if (toastPaused) resumeToastTimer();
@@ -132,7 +148,7 @@
   };
 
   const ASK_SOURCES = {
-    recovery: W.rx?.ASK_SOURCE,
+    recovery: W.ui?.ASK_SOURCE,
     backup: {
       path: "docs/user-guide.md",
       from: 42,
@@ -141,11 +157,11 @@
       lines: [
         "## How your files are stored",
         "",
-        "Every file is encrypted on your device before upload, then erasure-coded across independent 0G Storage nodes.",
+        "Every file is encrypted on this device before upload, then erasure-coded across independent 0G Storage nodes.",
         "",
         "- Nodes hold encrypted shards and cannot read file names, contents, or folder structure.",
         "- Redundancy lets 0G Storage reconstruct your file even if several nodes go offline.",
-        "- Your drive key is never sent unencrypted; keep a recovery password or an offline key file in **Settings**.",
+        "- Your drive key is never sent unencrypted. Keep a recovery password or an offline key file in **Settings**.",
         "",
         "### Local key file",
         "",
@@ -196,14 +212,14 @@
   };
 
   function buildAskTurn(question) {
-    const RX = W.rx;
+    const UI = W.ui;
     const q = question.trim();
     const low = q.toLowerCase();
     if (/backup|backed up|redundan|copies|safe/.test(low)) {
       return {
         question: W.esc(q),
         steps: ["Searched the user guide for “backup redundancy storage nodes”", "Read docs/user-guide.md (lines 42 to 52)"],
-        answer: `<p>Your files are encrypted on your device and erasure-coded across independent 0G Storage nodes so they remain available even if nodes go offline. ${RX.askCite("User guide, lines 42 to 52", "backup")}</p><p>To back up access to your drive key, set a <strong>recovery password</strong> or export a <strong>key file</strong> in <strong>Settings</strong>.</p>`,
+        answer: `<p>Your files are encrypted on this device and erasure-coded across independent 0G Storage nodes so they remain available even if nodes go offline. ${UI.askCite("User guide, lines 42 to 52", "backup")}</p><p>To back up access to your drive key, set a <strong>recovery password</strong> or export a <strong>key file</strong> in <strong>Settings</strong>.</p>`,
         meta: "5,410 tokens · about 0.062 0G",
       };
     }
@@ -211,7 +227,7 @@
       return {
         question: W.esc(q),
         steps: ["Searched the user guide for “add funds storage account”", "Read docs/user-guide.md (lines 68 to 78)"],
-        answer: `<p>Open <strong>Settings</strong>, go to <strong>Account and funds</strong>, and choose <strong>Add funds</strong> to top up by card. ${RX.askCite("User guide, lines 68 to 78", "funds")}</p><p>On testnet, copy your <strong>Account ID</strong> to request testnet funds from 0G.</p>`,
+        answer: `<p>Open <strong>Settings</strong>, go to <strong>Account and funds</strong>, and choose <strong>Add funds</strong> to pay by card. ${UI.askCite("User guide, lines 68 to 78", "funds")}</p><p>On testnet, copy your <strong>Account ID</strong> to request testnet funds from 0G.</p>`,
         meta: "4,890 tokens · about 0.056 0G",
       };
     }
@@ -219,7 +235,7 @@
       return {
         question: W.esc(q),
         steps: ["Searched architecture docs for “verify proof stored PoRA”", "Read docs/architecture.md (lines 21 to 31)"],
-        answer: `<p>0G Storage nodes submit on-chain <strong>Proof of Random Access (PoRA)</strong> proofs against each file’s Merkle root hash. ${RX.askCite("Architecture, lines 21 to 31", "verify")}</p><p>When you download a file, 0G Drive checks that root hash before decrypting.</p>`,
+        answer: `<p>0G Storage nodes submit on-chain <strong>Proof of Random Access (PoRA)</strong> proofs against each file’s Merkle root hash. ${UI.askCite("Architecture, lines 21 to 31", "verify")}</p><p>When you download a file, 0G Drive checks that root hash before decrypting.</p>`,
         meta: "6,120 tokens · about 0.071 0G",
       };
     }
@@ -227,26 +243,26 @@
       return {
         question: W.esc(q),
         steps: ["Searched the user guide for “lost wallet recovery password”", "Read docs/user-guide.md (lines 104 to 114)", "Highlighted Security and recovery in your drive"],
-        answer: `<p>Set a <strong>recovery password</strong> in <strong>Settings</strong> under Security and recovery while you still have your wallet. ${RX.askCite("User guide, lines 104 to 114", "recovery")}</p><ol><li>Choose <strong>Lost access to your wallet?</strong> on the start screen.</li><li>Sign in with your email, wallet address, and recovery password to open read-only.</li></ol>`,
+        answer: `<p>Set a <strong>recovery password</strong> in <strong>Settings</strong> under Security and recovery while you still have your wallet. ${UI.askCite("User guide, lines 104 to 114", "recovery")}</p><ol><li>Choose <strong>Lost access to your wallet?</strong> on the start screen.</li><li>Sign in with your email, wallet address, and recovery password to open with read and delete access.</li></ol>`,
         meta: "7,184 tokens · about 0.083 0G",
       };
     }
     return {
       question: W.esc(q),
       steps: [`Searched 0G Drive docs for “${W.esc(q.slice(0, 48))}”`, "Read docs/user-guide.md (lines 104 to 114)"],
-      answer: `<p>0G Drive encrypts every file locally before storing it on 0G Storage, and your drive key never leaves your device unencrypted. ${RX.askCite("User guide, lines 104 to 114", "recovery")}</p><p>You can manage recovery, funds, and on-device search settings in <strong>Settings</strong>.</p>`,
+      answer: `<p>0G Drive encrypts every file locally before storing it on 0G Storage, and your drive key never leaves this device unencrypted. ${UI.askCite("User guide, lines 104 to 114", "recovery")}</p><p>You can manage recovery, funds, and on-device search settings in <strong>Settings</strong>.</p>`,
       meta: "5,120 tokens · about 0.059 0G",
     };
   }
 
   const LIVE_FILE_MENU = [
-    { icon: "download", label: "Download", go: "c-download" },
-    { icon: "share", label: "Share", go: "c-share" },
-    { icon: "move", label: "Move to…", go: "c-move", write: true },
-    { icon: "tag", label: "Add tag", go: "c-add-tag", write: true },
-    { icon: "rename", label: "Rename", go: "c-rename-ok", write: true },
+    { icon: "download", label: "Download", go: "download" },
+    { icon: "share", label: "Share", go: "share" },
+    { icon: "move", label: "Move to…", go: "move", write: true },
+    { icon: "tag", label: "Add tag", go: "add-tag", write: true },
+    { icon: "rename", label: "Rename", go: "rename-ok", write: true },
     "-",
-    { icon: "trash", label: "Move to trash", danger: true, go: "c-toast" },
+    { icon: "trash", label: "Move to trash", danger: true, go: "toast" },
   ];
 
   const UPLOAD_SAMPLES = [
@@ -264,7 +280,7 @@
       f6: ["own:photos"],
     };
     const files = W.files.map((file) => ({ ...file, folder: "", tags: [...(initialTags[file.id] || [])] }));
-    const seedFolders = W.rx?.seedFolders || {};
+    const seedFolders = W.ui?.seedFolders || {};
     for (const [path, data] of Object.entries(seedFolders)) {
       for (const file of data.files || []) {
         files.push({ ...file, root: file.root || `0x${file.id}a8f…3c19e0`, folder: path, tags: [] });
@@ -299,7 +315,7 @@
         { id: "topic:work", name: "Work" },
         { id: "topic:legal", name: "Contracts & legal" },
       ],
-      activity: (W.rx?.seedActivity || []).map((entry) => ({ ...entry })),
+      activity: (W.ui?.seedActivity || []).map((entry) => ({ ...entry })),
       failuresOnly: false,
       checkedAt: "9:41 AM",
       view: "drive",
@@ -322,11 +338,14 @@
       toastId: 0,
       toastSeq: 0,
       drawer: null,
-      ask: { open: false, mode: "chat", hasKey: true, turns: W.rx?.ASK_TURN ? [W.rx.ASK_TURN] : [], source: ASK_SOURCES.recovery },
+      suggest: null,
+      suggestBusy: null,
+      dismissedTags: new Set(),
+      ask: { open: false, mode: "chat", hasKey: true, turns: W.ui?.ASK_TURN ? [W.ui.ASK_TURN] : [], source: ASK_SOURCES.recovery },
       sort: { files: { key: "date", dir: "descending" }, folders: { key: "name", dir: "ascending" } },
       balance: 4.82,
       hasPassword: false,
-      smartSearch: false,
+      smartSearch: true,
       announceText: "",
       uploadSeq: 0,
       fileSeq: 100,
@@ -335,23 +354,76 @@
   }
 
   const LIVE_ENTRY_STATES = new Set([
-    "c-list", "c-list-medium", "c-list-narrow", "c-phone-list", "c-grid", "c-grid-phone",
-    "c-folder-contracts", "c-folder-photos", "c-folder-photos-2026", "c-folder-trips", "c-folder-deep", "c-folder-deep-phone", "c-folder-taxes",
-    "c-phone-folder", "c-phone-menu", "c-phone-folder-menu",
-    "c-trash", "c-trash-phone", "c-trash-grid", "c-trash-grid-phone", "c-trash-selected", "c-trash-selected-phone",
-    "c-tags", "c-activity", "c-settings", "c-settings-800", "c-settings-phone", "c-settings-phone-320",
-    "c-ask", "c-ask-empty", "c-ask-setup", "c-ask-source",
-    "c-new-folder", "c-move", "c-rename-ok", "c-rename-folder", "c-folder-trash",
-    "c-add-tag", "c-selection", "c-selection-narrow", "c-grid-selected",
-    "c-search", "c-search-grid", "c-search-phone", "c-search-empty",
-    "c-preview", "c-share", "c-add-funds", "c-delete", "c-empty-trash", "c-password",
+    "list", "list-medium", "list-narrow", "phone-list", "grid", "grid-phone",
+    "folder-contracts", "folder-photos", "folder-photos-2026", "folder-trips", "folder-deep", "folder-deep-phone", "folder-taxes",
+    "phone-folder", "phone-menu", "phone-folder-menu",
+    "trash", "trash-phone", "trash-grid", "trash-grid-phone", "trash-selected", "trash-selected-phone",
+    "tags", "tags-phone", "organize-suggestions", "organize-suggestions-phone", "tag-suggestions", "tag-suggestions-phone", "activity", "settings", "settings-800", "settings-phone", "settings-phone-320",
+    "ask", "ask-empty", "ask-setup", "ask-source",
+    "new-folder", "move", "rename-ok", "rename-folder", "folder-trash",
+    "add-tag", "selection", "selection-narrow", "grid-selected",
+    "search", "search-grid", "search-phone", "search-empty",
+    "preview", "share", "add-funds", "delete", "empty-trash", "password",
   ]);
 
-  const LIVE_FOLDER_STATES = { "c-folder-photos-2026": "Photos/2026", "c-folder-trips": "Photos/2026/Trips", "c-folder-deep": "Photos/2026/Trips/Coast", "c-folder-deep-phone": "Photos/2026/Trips/Coast" };
+  const LIVE_FOLDER_STATES = { "folder-photos-2026": "Photos/2026", "folder-trips": "Photos/2026/Trips", "folder-deep": "Photos/2026/Trips/Coast", "folder-deep-phone": "Photos/2026/Trips/Coast" };
+
+  const placeOf = () => `${session.view}|${session.folder}|${session.searchQuery}`;
+
+  function suggestStateFor(view) {
+    const { moves, groups } = W.ui.suggestSeeds;
+    if (view === "files") {
+      return W.ui.suggestState.files(moves.filter(({ file, to }) => session.folders.some(({ path }) => path === to) && session.files.some(({ id, folder }) => id === file.id && folder === session.folder)));
+    }
+    const untagged = new Map(session.files.filter((file) => !file.tags.length).map((file) => [file.id, file]));
+    const open = groups.filter(({ key }) => !session.dismissedTags.has(key)).map((group) => ({ ...group, files: group.files.map(({ id }) => untagged.get(id)).filter(Boolean) }));
+    return W.ui.suggestState.tags(open.filter(({ files }) => files.length), [...session.ownTags, ...session.topicTags].map(({ name }) => name));
+  }
+
+  function openSuggestions(view) {
+    session.ask.open = false;
+    session.suggestBusy = null;
+    session.suggest = { ...suggestStateFor(view), place: placeOf() };
+  }
+
+  W.suggestions.attach(root, {
+    active: liveActive,
+    current: () => session.suggest,
+    render: (focus) => renderLive({ focus }),
+    close() {
+      session.suggest = null;
+      renderLive();
+    },
+    look(busy) {
+      const view = session.view === "tags" ? "tags" : "files";
+      if (busy) session.suggestBusy = placeOf();
+      else if (session.suggestBusy === placeOf()) openSuggestions(view);
+      else session.suggestBusy = null;
+      renderLive(session.suggest ? { focus: "#suggest-title" } : {});
+    },
+    applyMoves(moves) {
+      for (const { file: { id }, to } of moves) {
+        session.files.find((file) => file.id === id).folder = to;
+        session.selected.delete(id);
+      }
+      const text = moves.length === 1 ? "Moved 1 file." : `Moved ${moves.length} files.`;
+      addActivity("move", text);
+      setToast({ text });
+    },
+    keepTag(name, files) {
+      const id = `own:suggested-${++session.tagSeq}`;
+      session.ownTags.push({ id, name });
+      for (const { id: fileId } of files) session.files.find((file) => file.id === fileId).tags.push(id);
+      session.announceText = `${name} created`;
+    },
+    dismissTag: (key) => session.dismissedTags.add(key),
+  });
 
   function seedSessionFor(state) {
     if (!session) session = createSession();
     session.active = true;
+    session.suggest = null;
+    session.suggestBusy = null;
     session.menu = null;
     session.modal = null;
     setToast(null);
@@ -359,82 +431,86 @@
     session.searchOpen = false;
     session.typeFilter = new Set();
     session.typeMenuOpen = false;
-    if (state === "c-list" || state === "c-list-medium" || state === "c-list-narrow" || state === "c-phone-list") {
+    if (state === "list" || state === "list-medium" || state === "list-narrow" || state === "phone-list") {
       session.view = "drive"; session.folder = ""; session.layout = "list"; clearSelection(); session.searchQuery = "";
-    } else if (state === "c-grid" || state === "c-grid-phone") {
+    } else if (state === "grid" || state === "grid-phone") {
       session.view = "drive"; session.folder = ""; session.layout = "grid"; clearSelection(); session.searchQuery = "";
-    } else if (state === "c-folder-contracts") {
+    } else if (state === "folder-contracts") {
       session.view = "drive"; session.folder = "Contracts"; clearSelection();
-    } else if (state === "c-folder-photos" || state === "c-phone-folder") {
+    } else if (state === "folder-photos" || state === "phone-folder") {
       session.view = "drive"; session.folder = "Photos"; clearSelection();
-    } else if (state === "c-folder-photos-2026" || state === "c-folder-trips" || state === "c-folder-deep" || state === "c-folder-deep-phone") {
+    } else if (state === "folder-photos-2026" || state === "folder-trips" || state === "folder-deep" || state === "folder-deep-phone") {
       session.view = "drive"; session.folder = LIVE_FOLDER_STATES[state]; clearSelection();
-      for (const path of W.rx.ancestorsOf(session.folder)) session.expandedFolders.add(path);
-    } else if (state === "c-folder-taxes") {
+      for (const path of W.ui.ancestorsOf(session.folder)) session.expandedFolders.add(path);
+    } else if (state === "folder-taxes") {
       session.view = "drive"; session.folder = "Taxes 2026"; clearSelection();
-    } else if (state === "c-phone-menu") {
+    } else if (state === "phone-menu") {
       session.view = "drive"; session.folder = ""; session.navOpen = true;
-    } else if (state === "c-phone-folder-menu") {
+    } else if (state === "phone-folder-menu") {
       session.view = "drive"; session.folder = "Photos"; session.navOpen = true;
-    } else if (state === "c-trash" || state === "c-trash-phone") {
+    } else if (state === "trash" || state === "trash-phone") {
       session.view = "trash"; session.layout = "list"; clearSelection();
-    } else if (state === "c-trash-grid" || state === "c-trash-grid-phone") {
+    } else if (state === "trash-grid" || state === "trash-grid-phone") {
       session.view = "trash"; session.layout = "grid"; clearSelection();
-    } else if (state === "c-trash-selected" || state === "c-trash-selected-phone") {
+    } else if (state === "trash-selected" || state === "trash-selected-phone") {
       session.view = "trash"; session.layout = "list"; session.selected = new Set(session.trash[0] ? [session.trash[0].id] : []); session.selectionAnchorId = null; session.selectionAnchorIdx = -1;
-    } else if (state === "c-tags") {
+    } else if (state === "tags" || state === "tags-phone") {
       session.view = "tags"; clearSelection();
-    } else if (state === "c-activity") {
+    } else if (state === "organize-suggestions" || state === "organize-suggestions-phone") {
+      session.view = "drive"; session.folder = ""; session.layout = "list"; clearSelection(); session.searchQuery = ""; openSuggestions("files");
+    } else if (state === "tag-suggestions" || state === "tag-suggestions-phone") {
+      session.view = "tags"; clearSelection(); session.searchQuery = ""; openSuggestions("tags");
+    } else if (state === "activity") {
       session.view = "activity"; clearSelection();
-    } else if (state.startsWith("c-settings")) {
+    } else if (state.startsWith("settings")) {
       session.view = "settings"; clearSelection();
-    } else if (state === "c-ask") {
+    } else if (state === "ask") {
       session.ask.open = true; session.ask.hasKey = true; session.ask.mode = "chat";
-      if (!session.ask.turns.length && W.rx?.ASK_TURN) session.ask.turns = [W.rx.ASK_TURN];
-    } else if (state === "c-ask-empty") {
+      if (!session.ask.turns.length && W.ui?.ASK_TURN) session.ask.turns = [W.ui.ASK_TURN];
+    } else if (state === "ask-empty") {
       session.ask.open = true; session.ask.hasKey = true; session.ask.mode = "empty"; session.ask.turns = [];
-    } else if (state === "c-ask-setup") {
+    } else if (state === "ask-setup") {
       session.ask.open = true; session.ask.hasKey = false; session.ask.mode = "setup";
-    } else if (state === "c-ask-source") {
+    } else if (state === "ask-source") {
       session.ask.open = true; session.ask.hasKey = true; session.ask.mode = "source";
-    } else if (state === "c-new-folder") {
+    } else if (state === "new-folder") {
       session.modal = { type: "new-folder" };
-    } else if (state === "c-move") {
+    } else if (state === "move") {
       session.modal = { type: "move", kind: "file", ids: ["f3"] };
-    } else if (state === "c-rename-ok") {
+    } else if (state === "rename-ok") {
       session.modal = { type: "rename-file", id: "f4" };
-    } else if (state === "c-rename-folder") {
+    } else if (state === "rename-folder") {
       session.modal = { type: "rename-folder", path: "Contracts" };
-    } else if (state === "c-folder-trash") {
+    } else if (state === "folder-trash") {
       session.modal = { type: "folder-trash", path: "Contracts" };
-    } else if (state === "c-add-tag") {
+    } else if (state === "add-tag") {
       session.selected = new Set(["f3", "f4"]); session.selectionAnchorId = null; session.selectionAnchorIdx = -1; session.modal = { type: "add-tag", ids: ["f3", "f4"] };
-    } else if (state === "c-selection" || state === "c-selection-narrow") {
+    } else if (state === "selection" || state === "selection-narrow") {
       session.view = "drive"; session.selected = new Set(["f3", "f4"]); session.selectionAnchorId = null; session.selectionAnchorIdx = -1;
-    } else if (state === "c-grid-selected") {
+    } else if (state === "grid-selected") {
       session.view = "drive"; session.layout = "grid"; session.selected = new Set(["f2", "f6"]); session.selectionAnchorId = null; session.selectionAnchorIdx = -1;
-    } else if (state === "c-search" || state === "c-search-grid" || state === "c-search-phone") {
-      session.view = "search"; session.searchQuery = "harbour"; session.layout = state === "c-search-grid" ? "grid" : "list"; session.searchOpen = state === "c-search-phone"; clearSelection();
-    } else if (state === "c-search-empty") {
+    } else if (state === "search" || state === "search-grid" || state === "search-phone") {
+      session.view = "search"; session.searchQuery = "harbour"; session.layout = state === "search-grid" ? "grid" : "list"; session.searchOpen = state === "search-phone"; clearSelection();
+    } else if (state === "search-empty") {
       session.view = "search"; session.searchQuery = "invoice"; clearSelection();
-    } else if (state === "c-preview") {
+    } else if (state === "preview") {
       session.modal = { type: "preview", id: "f2" };
-    } else if (state === "c-share") {
+    } else if (state === "share") {
       session.modal = { type: "share", id: "f1", days: 1 };
-    } else if (state === "c-add-funds") {
+    } else if (state === "add-funds") {
       session.modal = { type: "add-funds" };
-    } else if (state === "c-delete") {
+    } else if (state === "delete") {
       session.view = "trash"; session.modal = { type: "delete", ids: [session.trash[0]?.id || "t1"] };
-    } else if (state === "c-empty-trash") {
+    } else if (state === "empty-trash") {
       session.view = "trash"; session.modal = { type: "empty-trash" };
-    } else if (state === "c-password") {
+    } else if (state === "password") {
       session.view = "settings"; session.modal = { type: "password" };
     }
   }
 
   function addActivity(icon, text, { failed = false, more = "" } = {}) {
     if (!session) return;
-    session.activity.unshift({ ...W.rx.activityToday, icon, text, failed, more, time: nowTime() });
+    session.activity.unshift({ ...W.ui.activityToday, icon, text, failed, more, time: nowTime() });
   }
 
   function folderMeta(path) {
@@ -451,7 +527,7 @@
     const { key, dir } = session.sort.files;
     if (isTrash && key === "none") return list;
     const factor = dir === "ascending" ? 1 : -1;
-    return [...list].sort((a, b) => {
+    return list.toSorted((a, b) => {
       if (key === "name") return a.name.toLowerCase().localeCompare(b.name.toLowerCase()) * factor;
       if (key === "size") return (parseSize(a.size) - parseSize(b.size)) * factor;
       return (parseDateValue(isTrash ? a.goes : a.date) - parseDateValue(isTrash ? b.goes : b.date)) * factor;
@@ -461,7 +537,7 @@
   function sortFoldersList(list) {
     const { key, dir } = session.sort.folders;
     const factor = dir === "ascending" ? 1 : -1;
-    return [...list].sort((a, b) => {
+    return list.toSorted((a, b) => {
       if (key === "date") return (parseDateValue(a[2] || "") - parseDateValue(b[2] || "")) * factor;
       return a[0].toLowerCase().localeCompare(b[0].toLowerCase()) * factor;
     });
@@ -487,7 +563,7 @@
   function visibleFilesForSession() {
     const base = baseFilesForSession();
     if (session.view === "drive" || session.view === "search" || session.view === "trash") {
-      return W.rx.filterByType(base, session.typeFilter);
+      return W.ui.filterByType(base, session.typeFilter);
     }
     return base;
   }
@@ -515,7 +591,7 @@
     session.typeMenuOpen = false;
     pruneSelectionToVisible();
     session.menu = null;
-    renderLive({ focus: focusTrigger ? ".rx-type-trigger" : null });
+    renderLive({ focus: focusTrigger ? ".type-filter-trigger" : null });
   }
 
   function toggleTypeFilter(typeId) {
@@ -529,7 +605,7 @@
     session.typeMenuOpen = true;
     pruneSelectionToVisible();
     session.menu = null;
-    renderLive({ focus: `.rx-type-menu button[data-type-value="${CSS.escape(typeId)}"]` });
+    renderLive({ focus: `.type-filter-menu button[data-type-value="${CSS.escape(typeId)}"]` });
   }
 
   function selectAllStateOf(files) {
@@ -541,82 +617,83 @@
   function reportStateForSession() {
     if (session.modal) {
       const map = {
-        preview: "c-preview",
-        share: "c-share",
-        "share-done": "c-share-done",
-        "new-folder": "c-new-folder",
-        move: "c-move",
-        "rename-file": "c-rename-ok",
-        "rename-folder": "c-rename-folder",
-        "folder-trash": "c-folder-trash",
-        "add-tag": "c-add-tag",
-        delete: "c-delete",
-        "empty-trash": "c-empty-trash",
-        "add-funds": "c-add-funds",
-        password: "c-password",
+        preview: "preview",
+        share: "share",
+        "share-done": "share-done",
+        "new-folder": "new-folder",
+        move: "move",
+        "rename-file": "rename-ok",
+        "rename-folder": "rename-folder",
+        "folder-trash": "folder-trash",
+        "add-tag": "add-tag",
+        delete: "delete",
+        "empty-trash": "empty-trash",
+        "add-funds": "add-funds",
+        password: "password",
       };
-      return map[session.modal.type] || "c-list";
+      return map[session.modal.type] || "list";
     }
     if (session.ask.open) {
-      if (session.ask.mode === "setup") return "c-ask-setup";
-      if (session.ask.mode === "empty") return "c-ask-empty";
-      if (session.ask.mode === "source") return "c-ask-source";
-      return "c-ask";
+      if (session.ask.mode === "setup") return "ask-setup";
+      if (session.ask.mode === "empty") return "ask-empty";
+      if (session.ask.mode === "source") return "ask-source";
+      return "ask";
     }
+    if (session.suggest) return session.suggest.view === "files" ? "organize-suggestions" : "tag-suggestions";
     if (session.menu) {
-      if (session.view === "trash") return session.layout === "grid" ? "c-trash-grid-menu" : "c-trash-menu";
-      if (session.menu.kind === "folder") return session.layout === "grid" ? "c-grid-folder-menu" : "c-folder-menu";
-      return session.layout === "grid" ? "c-grid-menu" : "c-menu";
+      if (session.view === "trash") return session.layout === "grid" ? "trash-grid-menu" : "trash-menu";
+      if (session.menu.kind === "folder") return session.layout === "grid" ? "grid-folder-menu" : "folder-menu";
+      return session.layout === "grid" ? "grid-menu" : "menu";
     }
-    if (session.navOpen) return session.folder ? "c-phone-folder-menu" : "c-phone-menu";
+    if (session.navOpen) return session.folder ? "phone-folder-menu" : "phone-menu";
     if (session.selected.size > 0) {
-      if (session.view === "trash") return "c-trash-selected";
-      return session.layout === "grid" ? "c-grid-selected" : "c-selection";
+      if (session.view === "trash") return "trash-selected";
+      return session.layout === "grid" ? "grid-selected" : "selection";
     }
     if (session.view === "search") {
-      if (!baseFilesForSession().length) return "c-search-empty";
-      return session.layout === "grid" ? "c-search-grid" : "c-search";
+      if (!baseFilesForSession().length) return "search-empty";
+      return session.layout === "grid" ? "search-grid" : "search";
     }
     if (session.view === "trash") {
-      if (!session.trash.length) return "c-trash-empty";
-      return session.layout === "grid" ? "c-trash-grid" : "c-trash";
+      if (!session.trash.length) return "trash-empty";
+      return session.layout === "grid" ? "trash-grid" : "trash";
     }
-    if (session.view === "tags") return "c-tags";
-    if (session.view === "activity") return session.activity.length ? "c-activity" : "c-activity-empty";
-    if (session.view === "settings") return "c-settings";
-    if (session.folder) return W.rx.folderScreen(session.folder) || (session.layout === "grid" ? "c-grid" : "c-list");
-    return session.layout === "grid" ? "c-grid" : "c-list";
+    if (session.view === "tags") return "tags";
+    if (session.view === "activity") return session.activity.length ? "activity" : "activity-empty";
+    if (session.view === "settings") return "settings";
+    if (session.folder) return W.ui.folderScreen(session.folder) || (session.layout === "grid" ? "grid" : "list");
+    return session.layout === "grid" ? "grid" : "list";
   }
 
   function renderLiveModal() {
-    const RX = W.rx;
+    const UI = W.ui;
     const m = session.modal;
     if (!m) return "";
     if (m.type === "new-folder") {
-      return `<div class="modal-backdrop"><form class="modal new-folder-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title" data-name-scope data-live-form="new-folder"><h2 id="new-folder-title">New folder</h2><label class="sr-only" for="new-folder-name">Folder name</label><input class="key-input wide rx-text" id="new-folder-name" placeholder="Folder name" value="" maxlength="300" autocomplete="off" spellcheck="false"><div class="rx-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" data-create disabled>Create</button></div></form></div>`;
+      return `<div class="modal-backdrop"><form class="modal new-folder-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title" data-name-scope data-live-form="new-folder"><h2 id="new-folder-title">New folder</h2><label class="sr-only" for="new-folder-name">Folder name</label><input class="key-input wide item-text" id="new-folder-name" placeholder="Folder name" value="" maxlength="300" autocomplete="off" spellcheck="false"><div class="inline-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" data-create disabled>Create</button></div></form></div>`;
     }
     if (m.type === "rename-file") {
       const file = session.files.find((f) => f.id === m.id);
       if (!file) return "";
-      return `<div class="modal-backdrop"><form class="modal rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" data-live-form="rename-file"><h2 id="rename-title">Rename file</h2><label class="sr-only" for="rename-name">New name</label><input class="key-input wide rx-text" id="rename-name" value="${W.esc(file.name)}" maxlength="300" autocomplete="off" spellcheck="false"><div class="rx-error" aria-live="polite"></div><p class="muted small-print">Existing share links keep the old name.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Rename</button></div></form></div>`;
+      return `<div class="modal-backdrop"><form class="modal rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" data-live-form="rename-file"><h2 id="rename-title">Rename file</h2><label class="sr-only" for="rename-name">New name</label><input class="key-input wide item-text" id="rename-name" value="${W.esc(file.name)}" maxlength="300" autocomplete="off" spellcheck="false"><div class="inline-error" aria-live="polite"></div><p class="muted small-print">Existing share links keep the old name.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Rename</button></div></form></div>`;
     }
     if (m.type === "rename-folder") {
       const base = nameOf(m.path);
-      return `<div class="modal-backdrop"><form class="modal rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-folder-title" data-live-form="rename-folder"><h2 id="rename-folder-title">Rename folder</h2><label class="sr-only" for="rename-folder-name">New name</label><input class="key-input wide rx-text" id="rename-folder-name" value="${W.esc(base)}" maxlength="300" autocomplete="off" spellcheck="false"><div class="rx-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Rename</button></div></form></div>`;
+      return `<div class="modal-backdrop"><form class="modal rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-folder-title" data-live-form="rename-folder"><h2 id="rename-folder-title">Rename folder</h2><label class="sr-only" for="rename-folder-name">New name</label><input class="key-input wide item-text" id="rename-folder-name" value="${W.esc(base)}" maxlength="300" autocomplete="off" spellcheck="false"><div class="inline-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Rename</button></div></form></div>`;
     }
     if (m.type === "move") {
       const allPaths = session.folders.map((f) => f.path);
       if (m.kind === "folder") {
         const currentPath = parentOf(m.path);
         const disabledPaths = [currentPath, m.path, ...allPaths.filter((p) => p.startsWith(`${m.path}/`))];
-        return RX.moveDialog({ title: `Move “${nameOf(m.path)}”`, paths: allPaths, currentPath, disabledPaths });
+        return UI.moveDialog({ title: `Move “${nameOf(m.path)}”`, paths: allPaths, currentPath, disabledPaths });
       }
       const targets = session.files.filter((f) => m.ids.includes(f.id));
       const title = targets.length === 1 ? `Move “${targets[0].name}”` : `Move ${targets.length} files`;
       const uniqueFolders = [...new Set(targets.map((f) => f.folder))];
       const currentPath = uniqueFolders.length === 1 ? uniqueFolders[0] : "__none__";
       const disabledPaths = uniqueFolders.length === 1 ? [uniqueFolders[0]] : [];
-      return RX.moveDialog({ title, paths: allPaths, currentPath, disabledPaths });
+      return UI.moveDialog({ title, paths: allPaths, currentPath, disabledPaths });
     }
     if (m.type === "folder-trash") {
       const name = nameOf(m.path);
@@ -629,13 +706,13 @@
       const targets = session.trash.filter((f) => m.ids.includes(f.id));
       const heading = targets.length === 1 ? `Delete ${targets[0].name} forever?` : `Delete ${targets.length} files forever?`;
       const msg = targets.length === 1
-        ? "This file will be permanently removed from 0G Storage, and any share links to it will stop working."
-        : `These ${targets.length} files will be permanently removed from 0G Storage, and any share links to them will stop working.`;
+        ? "This file will be permanently deleted from 0G Storage, and any share links to it will stop working."
+        : `These ${targets.length} files will be permanently deleted from 0G Storage, and any share links to them will stop working.`;
       return `<div class="modal-backdrop"><div class="modal ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-text"><h2 id="delete-title">${W.esc(heading)}</h2><p class="ask-message" id="delete-text">${W.esc(msg)}</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn danger-solid" type="button" data-action="confirm-delete">Delete forever</button></div></div></div>`;
     }
     if (m.type === "empty-trash") {
       const n = session.trash.length;
-      const msg = `All ${n} ${n === 1 ? "file" : "files"} in Trash will be permanently removed from 0G Storage, and any share links to ${n === 1 ? "it" : "them"} will stop working.`;
+      const msg = `${n === 1 ? "This file" : `All ${n} files`} in Trash will be permanently deleted from 0G Storage, and any share links to ${n === 1 ? "it" : "them"} will stop working.`;
       return `<div class="modal-backdrop"><div class="modal ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="empty-trash-title" aria-describedby="empty-trash-text"><h2 id="empty-trash-title">Empty trash?</h2><p class="ask-message" id="empty-trash-text">${W.esc(msg)}</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn danger-solid" type="button" data-action="confirm-empty-trash">Empty trash</button></div></div></div>`;
     }
     if (m.type === "add-tag") {
@@ -646,8 +723,8 @@
         const n = targets.filter((f) => f.tags.includes(tag.id)).length;
         return { id: tag.id, name: tag.name, kind, state: n === 0 ? "none" : n === total ? "all" : "some", n, total };
       };
-      const model = RX.tagModel({ own: session.ownTags.map(toOpt("own")), topics: session.topicTags.map(toOpt("topic")) });
-      return `<div class="modal-backdrop"><div class="rx-tag-dialog" role="dialog" aria-modal="true" aria-labelledby="tag-title"><h2 id="tag-title">${W.esc(title)}</h2><label class="searchbox rx-tag-search">${RX.icons.search}<input id="rx-tag-q" type="text" role="combobox" aria-expanded="true" aria-controls="rx-tag-list" aria-autocomplete="list" aria-label="Tag name" placeholder="Find or create a tag" maxlength="40" autocomplete="off" spellcheck="false" value=""></label><div class="rx-tag-list" id="rx-tag-list" role="listbox" tabindex="-1" aria-multiselectable="true" aria-labelledby="tag-title">${RX.tagListHtml({ model })}</div><div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Cancel</button><button type="button" class="btn primary" id="rx-tag-apply" disabled data-action="apply-tags">Apply</button></div></div></div>`;
+      const model = UI.tagModel({ own: session.ownTags.map(toOpt("own")), topics: session.topicTags.map(toOpt("topic")) });
+      return `<div class="modal-backdrop"><div class="tag-dialog" role="dialog" aria-modal="true" aria-labelledby="tag-title"><h2 id="tag-title">${W.esc(title)}</h2><label class="searchbox tag-search">${UI.icons.search}<input id="tag-picker-q" type="text" role="combobox" aria-expanded="true" aria-controls="tag-list" aria-autocomplete="list" aria-label="Tag name" placeholder="Find or create a tag" maxlength="40" autocomplete="off" spellcheck="false" value=""></label><div class="tag-list" id="tag-list" role="listbox" tabindex="-1" aria-multiselectable="true" aria-labelledby="tag-title">${UI.tagListHtml({ model })}</div><div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Cancel</button><button type="button" class="btn primary" id="tag-picker-apply" disabled data-action="apply-tags">Apply</button></div></div></div>`;
     }
     if (m.type === "preview") {
       const file = session.files.find((f) => f.id === m.id) || session.trash.find((f) => f.id === m.id);
@@ -655,8 +732,8 @@
       const day = file.date.split(",")[0];
       const media = file.picture
         ? `<img class="preview-media" src="${W.pictures[file.picture]}" alt="${W.esc(file.name)}" width="800" height="600">`
-        : `<div class="rx-empty">${W.fileIcon(file, true)}<p>${W.esc(file.name)}</p></div>`;
-      return `<div class="modal-backdrop"><div class="modal preview-modal" role="dialog" aria-modal="true" aria-label="${W.esc(file.name)}"><div class="preview-head"><div class="preview-title"><span class="preview-name" title="${W.esc(file.name)}">${W.esc(file.name)}</span><span class="muted rx-preview-meta" title="root ${W.esc(file.root || "0x4f8a07…1c2d9e")}">${file.size} · ${day} · root ${W.esc(file.root || "0x4f8a07…1c2d9e")}</span></div><div class="preview-actions"><button class="btn small" aria-label="Download" title="Download" data-action="preview-download">${RX.icon("download")}<span class="label">Download</span></button><button class="btn small" aria-label="Share" title="Share" data-action="preview-share">${RX.icon("share")}<span class="label">Share</span></button><button class="btn small icon-only" aria-label="Close preview" title="Close preview" data-action="close-modal">${W.icon("close")}</button></div></div><div class="preview-body">${media}</div></div></div>`;
+        : `<div class="empty-state">${W.fileIcon(file, true)}<p>${W.esc(file.name)}</p></div>`;
+      return `<div class="modal-backdrop"><div class="modal preview-modal" role="dialog" aria-modal="true" aria-label="${W.esc(file.name)}"><div class="preview-head"><div class="preview-title"><span class="preview-name" title="${W.esc(file.name)}">${W.esc(file.name)}</span><span class="muted preview-meta" title="root ${W.esc(file.root || "0x4f8a07…1c2d9e")}">${file.size} · ${day} · root ${W.esc(file.root || "0x4f8a07…1c2d9e")}</span></div><div class="preview-actions"><button class="btn small" aria-label="Download" title="Download" data-action="preview-download">${UI.icon("download")}<span class="label">Download</span></button><button class="btn small" aria-label="Share" title="Share" data-action="preview-share">${UI.icon("share")}<span class="label">Share</span></button><button class="btn small icon-only" aria-label="Close preview" title="Close preview" data-action="close-modal">${W.icon("close")}</button></div></div><div class="preview-body">${media}</div></div></div>`;
     }
     if (m.type === "share") {
       const file = session.files.find((f) => f.id === m.id);
@@ -664,47 +741,47 @@
       const days = m.days || 1;
       const ends = expiryDate(days);
       const seg = [1, 3, 7].map((d) => `<button type="button" role="radio" aria-checked="${d === days}" tabindex="${d === days ? 0 : -1}" data-share-days="${d}">${d === 1 ? "1 day" : `${d} days`}</button>`).join("");
-      return `<div class="modal-backdrop"><div class="modal rx-share" role="dialog" aria-modal="true" aria-label="Create a link"><h2>Create a link to ${W.esc(file.name)}</h2><div class="banner warn">${W.icon("alert")}<span>Anyone with this link can download the file.</span></div><div class="field-row"><span class="field-label" id="expires-label">Expires</span><div class="rx-seg" role="radiogroup" aria-label="Expires">${seg}</div><small>Expires on ${ends}. This cannot be changed after the link is created.</small></div><p class="small-print">Your account pays for downloads made through this link.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="button" data-action="confirm-share">Create link</button></div></div></div>`;
+      return `<div class="modal-backdrop"><div class="modal share-view" role="dialog" aria-modal="true" aria-label="Create a link"><h2>Create a link to ${W.esc(file.name)}</h2><div class="banner warn">${W.icon("alert")}<span>Anyone with this link can download the file.</span></div><div class="field-row"><span class="field-label" id="expires-label">Expires</span><div class="segmented" role="radiogroup" aria-labelledby="expires-label">${seg}</div><small>Expires on ${ends}. This cannot be changed after the link is created.</small></div><p class="small-print">Your account pays for downloads made through this link.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="button" data-action="confirm-share">Create link</button></div></div></div>`;
     }
     if (m.type === "share-done") {
       const file = session.files.find((f) => f.id === m.id);
       if (!file) return "";
       const ends = expiryDate(m.days || 1);
-      return `<div class="modal-backdrop"><div class="modal rx-share" role="dialog" aria-modal="true" aria-label="Link to ${W.esc(file.name)}"><h2>Link to ${W.esc(file.name)}</h2><div class="share-link-box"><input class="key-input wide mono" readonly aria-label="Link" value="https://drive.example.com/#s=Q8xT2v-mN4pL7cR1…"></div><p class="small-print">Expires on ${ends}.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Done</button><button class="btn primary" type="button" data-action="copy-share-link">${RX.icons.copy}Copy link and close</button></div></div></div>`;
+      return `<div class="modal-backdrop"><div class="modal share-view" role="dialog" aria-modal="true" aria-label="Link to ${W.esc(file.name)}"><h2>Link to ${W.esc(file.name)}</h2><div class="share-link-box"><input class="key-input wide mono" readonly aria-label="Link" value="https://drive.example.com/#s=Q8xT2v-mN4pL7cR1…"></div><p class="small-print">Expires on ${ends}.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Done</button><button class="btn primary" type="button" data-action="copy-share-link">${UI.icons.copy}Copy link and close</button></div></div></div>`;
     }
     if (m.type === "add-funds") {
-      return `<div class="modal-backdrop"><div class="modal funds-modal" role="dialog" aria-modal="true" aria-label="Add funds"><h2>Add funds</h2><div class="account-funds"><div class="funds-balance" role="status"><span class="muted">Account ID</span><span><code>acct-4f8a…1c2d</code> <button class="btn small" type="button" data-action="copy-account-id">${RX.icons.copy}Copy</button></span></div><div class="funds-balance" role="status"><span class="muted">Balance</span><span><strong>$${session.balance.toFixed(2)}</strong><span class="muted"> · about ${Math.max(1, Math.round(session.balance / 1.5))} weeks left at current usage</span></span></div><form class="banner-actions funds-form" data-live-form="add-funds"><label class="funds-amount"><span aria-hidden="true">$</span><input class="key-input rx-text" id="funds-amount" inputmode="decimal" aria-label="Amount in US dollars" value="25"></label><button class="btn primary" type="submit">Add funds by card</button></form><p class="muted small-print">Card payments are processed by 0G Pay and Stripe. Use your account ID to request testnet funds from 0G.</p></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Close</button></div></div></div>`;
+      return `<div class="modal-backdrop"><div class="modal funds-modal" role="dialog" aria-modal="true" aria-label="Add funds"><h2>Add funds</h2><div class="account-funds"><div class="funds-balance" role="status"><span class="muted">Account ID</span><span><code>acct-4f8a…1c2d</code> <button class="btn small" type="button" data-action="copy-account-id">${UI.icons.copy}Copy</button></span></div><div class="funds-balance" role="status"><span class="muted">Balance</span><span><strong>$${session.balance.toFixed(2)}</strong><span class="muted"> · about ${Math.max(1, Math.round(session.balance / 1.5))} weeks left at current usage</span></span></div><form class="banner-actions funds-form" data-live-form="add-funds"><label class="funds-amount"><span aria-hidden="true">$</span><input class="key-input item-text" id="funds-amount" inputmode="decimal" aria-label="Amount in US dollars" value="25"></label><button class="btn primary" type="submit">Pay by card</button></form><p class="muted small-print">Card payments are processed by 0G Pay and Stripe. On testnet, copy your Account ID above to request funds from 0G.</p></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Close</button></div></div></div>`;
     }
     if (m.type === "password") {
-      return `<div class="modal-backdrop"><form class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" data-live-form="password"><h2 id="pw-title">${session.hasPassword ? "Change recovery password" : "Set a recovery password"}</h2><p class="muted">Opens your drive in read-only mode if you lose your wallet. Because anyone can try to guess it and no one can reset it, use several unrelated words.</p><div class="rx-field"><label class="rx-field-label" for="pw-new">New password (at least 12 characters)</label><input class="key-input wide rx-text" id="pw-new" type="password"></div><div class="rx-field"><label class="rx-field-label" for="pw-again">Confirm password</label><input class="key-input wide rx-text" id="pw-again" type="password"></div><div class="rx-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Set password</button></div></form></div>`;
+      return `<div class="modal-backdrop"><form class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" data-live-form="password"><h2 id="pw-title">${session.hasPassword ? "Change recovery password" : "Set a recovery password"}</h2><p class="muted">Use a recovery password to open your drive with read and delete access if you lose your wallet. Choose several unrelated words, because this password cannot be reset.</p><div class="form-field"><label class="form-field-label" for="pw-new">New password (at least 12 characters)</label><input class="key-input wide item-text" id="pw-new" type="password"></div><div class="form-field"><label class="form-field-label" for="pw-again">Confirm password</label><input class="key-input wide item-text" id="pw-again" type="password"></div><div class="inline-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Set password</button></div></form></div>`;
     }
     return "";
   }
 
   function renderLiveSettings() {
-    const RX = W.rx;
+    const UI = W.ui;
     const ok = (text) => `<span class="sec-ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${text}</span>`;
-    const row = (label, value, act = "") => `<div class="rx-row${act ? "" : " rx-row-no-act"}"><div class="rx-row-info"><dt>${label}</dt>${value !== "" ? `<dd>${value}</dd>` : ""}</div>${act ? `<dd class="rx-act">${act}</dd>` : '<dd class="rx-act"></dd>'}</div>`;
-    const labelPair = (wide, phone) => `<span class="rx-wide-label">${wide}</span><span class="rx-phone-label">${phone}</span>`;
-    const section = (id, title, intro, rows) => `<section class="rx-section" id="${id}" aria-labelledby="s-${id}"><h2 id="s-${id}">${title}</h2>${intro ? `<p>${intro}</p>` : ""}<dl class="rx-rows">${rows.join("")}</dl></section>`;
-    const seg = (options, chosen, label) => `<div class="rx-seg" role="radiogroup" aria-label="${label}">${options.map((option) => `<button role="radio" aria-checked="${option === chosen}" tabindex="${option === chosen ? 0 : -1}">${option}</button>`).join("")}</div>`;
+    const row = (label, value, act = "") => `<div class="file-row-item${act ? "" : " row-no-act"}"><div class="row-info"><dt>${label}</dt>${value !== "" ? `<dd>${value}</dd>` : ""}</div>${act ? `<dd class="row-icon-btn">${act}</dd>` : '<dd class="row-icon-btn"></dd>'}</div>`;
+    const labelPair = (wide, phone) => `<span class="wide-label">${wide}</span><span class="phone-label">${phone}</span>`;
+    const section = (id, title, intro, rows) => `<section class="list-section" id="${id}" aria-labelledby="s-${id}"><h2 id="s-${id}">${title}</h2>${intro ? `<p>${intro}</p>` : ""}<dl class="file-rows">${rows.join("")}</dl></section>`;
+    const seg = (options, chosen, label) => `<div class="segmented" role="radiogroup" aria-label="${label}">${options.map((option) => `<button role="radio" aria-checked="${option === chosen}" tabindex="${option === chosen ? 0 : -1}">${option}</button>`).join("")}</div>`;
     const weeks = Math.max(1, Math.round(session.balance / 1.5));
-    return `<div class="rx-settings">
+    return `<div class="settings-view">
       ${section("account", "Account and funds", "", [
-        row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small" data-action="copy-account-id">${labelPair("Copy account ID", "Copy ID")}</button>`),
-        row("Balance", `<strong>$${session.balance.toFixed(2)}</strong> <span class="muted">· about ${weeks} weeks left<span class="rx-wide-label"> at current usage</span></span>`, '<button class="btn small primary" data-action="open-add-funds">Add funds</button>'),
-        row("Wallet", `<span class="rx-wallet-val"><span class="rx-wallet-addr"><code title="0x5b2e8c7d19a4f03b6e21c58d7a90b4e3f141d9a0">0x5b2e8c…41d9a0</code><button class="rx-more rx-tip" aria-label="Copy wallet address" title="Copy wallet address" data-tip="Copy wallet address" data-action="copy-wallet">${RX.icon("copy")}</button></span><span class="muted rx-wallet-bal">· 0.2500 0G</span></span>`, `<button class="btn small" aria-label="Switch wallet or account"${W.go("c-wallet-picker")}>${labelPair("Switch wallet or account", "Switch")}</button>`),
-        row("Session", "This browser", `<button class="btn small danger"${W.go("c-start")}>Disconnect</button>`),
+        row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small" data-action="copy-account-id">${labelPair("Copy Account ID", "Copy ID")}</button>`),
+        row("Balance", `<strong>$${session.balance.toFixed(2)}</strong> <span class="muted">· about ${weeks} weeks left<span class="wide-label"> at current usage</span></span>`, '<button class="btn small primary" data-action="open-add-funds">Add funds</button>'),
+        row("Wallet", `<span class="wallet-field-val"><span class="wallet-field-addr"><code title="0x5b2e8c7d19a4f03b6e21c58d7a90b4e3f141d9a0">0x5b2e8c…41d9a0</code><button class="more-btn tooltip-trigger" aria-label="Copy wallet address" title="Copy wallet address" data-tip="Copy wallet address" data-action="copy-wallet">${UI.icon("copy")}</button></span><span class="muted wallet-field-bal">· 0.2500 0G</span></span>`, `<button class="btn small" aria-label="Switch wallet or account"${W.go("wallet-picker")}>${labelPair("Switch wallet or account", "Switch")}</button>`),
+        row("Session", "This browser", `<button class="btn small danger"${W.go("start")}>Disconnect</button>`),
       ])}
       ${section("security", "Security and recovery", "", [
-        row("Recovery", `${ok("On")} <span class="muted">· open this drive on a new device with your wallet</span>`),
-        row("Password", `${session.hasPassword ? ok("Set") : "Not set"} <span class="muted">· opens this drive in read-only mode if you lose your wallet</span>`, `<button class="btn small" data-action="open-password">${session.hasPassword ? "Change" : "Set"}</button>`),
+        row("Recovery", `${ok("On")} <span class="muted">· Unlocks this drive on new devices with your wallet.</span>`),
+        row("Password", `${session.hasPassword ? ok("Set") : "Not set"} <span class="muted">· Lets you open your drive with read and delete access if you lose your wallet.</span>`, `<button class="btn small" data-action="open-password">${session.hasPassword ? "Change" : "Set"}</button>`),
         row("Key file", '<span class="muted">Anyone with this file can read all your files. Store it offline.</span>', '<button class="btn small" data-action="export-key">Export</button>'),
       ])}
-      ${section("search", "Search and on-device AI", "", [`<div class="rx-row rx-row-toggle"><div class="rx-row-info"><dt>${RX.check("Smart search and organize", { text: "Smart search and organize", checked: session.smartSearch, attrs: 'data-action="smart-search"' })}</dt><dd class="muted">When off, search matches file names only. When on, downloads about 250 MB of models once and runs them on this device.</dd></div></div>`])}
+      ${section("search", "Search and on-device AI", "", [`<div class="file-row-item row-toggle"><div class="row-info"><dt>${UI.check("Smart search and organize", { text: "Smart search and organize", checked: session.smartSearch, attrs: 'data-action="smart-search"' })}</dt><dd class="muted">When off, search matches file names only. When on, downloads about 250 MB of models once and runs them on this device.</dd></div></div>`])}
       ${section("appearance", "Appearance", "", [
         row("Theme", "", seg(["Dark", "Light"], W.dark() ? "Dark" : "Light", "Theme")),
-        row("Language", "", RX.select({ label: "Language", value: "English", options: ["English"] })),
+        row("Language", "", UI.select({ label: "Language", value: "English", options: ["English"] })),
       ])}
       ${section("network", "Network", "", [row("Chain", "0G Galileo Testnet (16602) · Storage V2", '<a class="btn small" href="#">Get testnet 0G</a>')])}
     </div>`;
@@ -728,7 +805,8 @@
   }
 
   function renderLive({ focus = null, scrollAsk = false, initial = false } = {}) {
-    const RX = W.rx;
+    W.dragDrop?.reset();
+    const UI = W.ui;
     const active = document.activeElement;
     const kept = focus || initial ? null : W.focus.place(root, active);
     const fromModal = Boolean(kept && active.closest(".modal-backdrop"));
@@ -753,47 +831,49 @@
       query: session.searchQuery,
       searchOpen: session.searchOpen || Boolean(session.searchQuery),
     };
+    if (session.suggest && (session.ask.open || session.suggest.place !== placeOf())) session.suggest = null;
+    const suggesting = { open: Boolean(session.suggest), busy: session.suggestBusy === placeOf() };
     let bar = {};
     let body = "";
     if (session.view === "search") {
       const q = session.searchQuery.trim();
       const baseMatches = baseFilesForSession();
       const matches = visibleFilesForSession();
-      const typeFilter = { value: session.typeFilter, counts: RX.typeCounts(baseMatches) };
+      const typeFilter = { value: session.typeFilter, counts: UI.typeCounts(baseMatches) };
       const where = Object.fromEntries(matches.map((f) => [f.id, { folder: f.folder ? nameOf(f.folder) : "My drive", path: f.folder }]));
       if (!baseMatches.length) {
         bar = { crumbs: [["Search results"]] };
-        body = RX.empty({ glyph: "search", text: `No files match “${W.esc(q)}”.`, action: '<button class="btn small" data-action="clear-search">Clear search</button>' });
+        body = UI.empty({ glyph: "search", text: `No files match “${W.esc(q)}”.`, action: '<button class="btn small" data-action="clear-search">Clear search</button>' });
       } else if (!matches.length) {
-        bar = { crumbs: [["Search results"]], place: `0 files match “${W.esc(q)}”`, view: session.layout, listGo: "c-search", gridGo: "c-search-grid", typeFilter };
+        bar = { crumbs: [["Search results"]], place: `0 files match “${W.esc(q)}”`, view: session.layout, listGo: "search", gridGo: "search-grid", typeFilter };
         const emptyText = session.typeFilter.size === 1
-          ? `No ${RX.typeEmptyNoun(session.typeFilter)} match “${W.esc(q)}”.`
+          ? `No ${UI.typeEmptyNoun(session.typeFilter)} match “${W.esc(q)}”.`
           : `No matching files for “${W.esc(q)}”.`;
-        body = RX.empty({ glyph: "filter", text: emptyText, action: '<button type="button" class="btn small" data-action="clear-type-filter">Clear filter</button>' });
+        body = UI.empty({ glyph: "filter", text: emptyText, action: '<button type="button" class="btn small" data-action="clear-type-filter">Clear filter</button>' });
       } else {
-        bar = { crumbs: [["Search results"]], place: `${matches.length} ${matches.length === 1 ? "file matches" : "files match"} “${W.esc(q)}”`, view: session.layout, listGo: "c-search", gridGo: "c-search-grid", typeFilter };
+        bar = { crumbs: [["Search results"]], place: `${matches.length} ${matches.length === 1 ? "file matches" : "files match"} “${W.esc(q)}”`, view: session.layout, listGo: "search", gridGo: "search-grid", typeFilter };
         body = session.layout === "grid"
-          ? RX.grid({ files: matches, folders: [], selected: selectedArr, where, menuFor, selectAllState: selectAllStateOf(matches), fileMenuItems: LIVE_FILE_MENU })
-          : RX.list({ files: matches, folders: [], selected: selectedArr, where, menuFor, sortBy: session.sort.files.key, sortDir: session.sort.files.dir, selectAllState: selectAllStateOf(matches), fileMenuItems: LIVE_FILE_MENU });
+          ? UI.grid({ files: matches, folders: [], selected: selectedArr, where, menuFor, selectAllState: selectAllStateOf(matches), fileMenuItems: LIVE_FILE_MENU })
+          : UI.list({ files: matches, folders: [], selected: selectedArr, where, menuFor, sortBy: session.sort.files.key, sortDir: session.sort.files.dir, selectAllState: selectAllStateOf(matches), fileMenuItems: LIVE_FILE_MENU });
       }
     } else if (session.view === "trash") {
       if (!session.trash.length) {
-        bar = { crumbs: [["My drive", "c-list", ""], ["Trash"]] };
-        body = RX.empty({ glyph: "trash", text: "Deleted files stay here for 30 days." });
+        bar = { crumbs: [["My drive", "list", ""], ["Trash"]] };
+        body = UI.empty({ glyph: "trash", text: "Deleted files stay here for 30 days." });
       } else {
         const baseTrash = baseFilesForSession();
         const curTrash = visibleFilesForSession();
-        const typeFilter = { value: session.typeFilter, counts: RX.typeCounts(baseTrash) };
-        bar = { crumbs: [["My drive", "c-list", ""], ["Trash"]], place: "Files in trash are deleted forever after 30 days.", actions: '<div class="rx-fab" role="group" aria-label="Trash actions"><button class="btn small danger" data-action="empty-trash">Empty trash</button></div>', view: session.layout, listGo: "c-trash", gridGo: "c-trash-grid", typeFilter };
+        const typeFilter = { value: session.typeFilter, counts: UI.typeCounts(baseTrash) };
+        bar = { crumbs: [["My drive", "list", ""], ["Trash"]], place: "Files in Trash are permanently deleted after 30 days.", actions: '<div class="drive-fab" role="group" aria-label="Trash actions"><button class="btn small danger" data-action="empty-trash">Empty trash</button></div>', view: session.layout, listGo: "trash", gridGo: "trash-grid", typeFilter };
         if (!curTrash.length && session.typeFilter.size > 0) {
           const emptyText = session.typeFilter.size === 1
-            ? `No ${RX.typeEmptyNoun(session.typeFilter)} in Trash.`
+            ? `No ${UI.typeEmptyNoun(session.typeFilter)} in Trash.`
             : "No matching files in Trash.";
-          body = RX.empty({ glyph: "filter", text: emptyText, action: '<button type="button" class="btn small" data-action="clear-type-filter">Clear filter</button>' });
+          body = UI.empty({ glyph: "filter", text: emptyText, action: '<button type="button" class="btn small" data-action="clear-type-filter">Clear filter</button>' });
         } else {
           body = session.layout === "grid"
-            ? RX.grid({ files: curTrash, folders: [], selected: selectedArr, trash: true, menuFor, selectAllState: selectAllStateOf(curTrash) })
-            : RX.list({ files: curTrash, folders: [], selected: selectedArr, trash: true, menuFor, sortBy: session.sort.files.key, sortDir: session.sort.files.dir, selectAllState: selectAllStateOf(curTrash) });
+            ? UI.grid({ files: curTrash, folders: [], selected: selectedArr, trash: true, menuFor, selectAllState: selectAllStateOf(curTrash) })
+            : UI.list({ files: curTrash, folders: [], selected: selectedArr, trash: true, menuFor, sortBy: session.sort.files.key, sortDir: session.sort.files.dir, selectAllState: selectAllStateOf(curTrash) });
         }
       }
     } else if (session.view === "tags") {
@@ -805,31 +885,31 @@
       }
       const untagged = sortFilesList(session.files.filter((f) => f.folder === "" && !f.tags.length));
       if (untagged.length) groupsData.push(["No tag", untagged]);
-      bar = { crumbs: [["Tags"]] };
+      bar = session.smartSearch ? UI.tagsBar(suggesting) : { crumbs: [["Tags"]], actions: UI.newTagButton() };
       if (!groupsData.length) {
-        body = RX.empty({ glyph: "folder", text: "No files in your drive yet." });
+        body = UI.empty({ glyph: "folder", text: "No files in your drive yet." });
       } else {
-        const shell = RX.list({ files: [], folders: [], selectAllState: selectAllStateOf(session.files), sortBy: session.sort.files.key, sortDir: session.sort.files.dir });
-        const groups = groupsData.map(([tagName, files]) => `<tbody class="rx-tag-group"><tr><th colspan="2" scope="rowgroup"><h2>${W.esc(tagName)}</h2></th><td class="col-wide"></td><td class="col-wide"></td><td></td></tr>${RX.list({ files, folders: [], selected: selectedArr, menuFor, fileMenuItems: LIVE_FILE_MENU }).match(/<tbody>([\s\S]*)<\/tbody>/)[1]}</tbody>`).join("");
+        const shell = UI.list({ files: [], folders: [], selectAllState: selectAllStateOf(session.files), sortBy: session.sort.files.key, sortDir: session.sort.files.dir });
+        const groups = groupsData.map(([tagName, files]) => `<tbody class="tag-group"><tr class="tag-group-row"><th colspan="2" scope="rowgroup"><h2>${W.esc(tagName)}</h2></th><td class="col-wide"></td><td class="col-wide"></td><td></td></tr>${UI.list({ files, folders: [], selected: selectedArr, menuFor, fileMenuItems: LIVE_FILE_MENU }).match(/<tbody>([\s\S]*)<\/tbody>/)[1]}</tbody>`).join("");
         body = shell.replace("<tbody></tbody>", groups);
       }
     } else if (session.view === "activity") {
       const hasFailed = session.activity.some((e) => e.failed);
       const list = session.failuresOnly ? session.activity.filter((e) => e.failed) : session.activity;
-      bar = { crumbs: [["Activity"]], place: `Checked at ${session.checkedAt}`, actions: `${hasFailed ? RX.check("Failures only", { text: "Failures only", checked: session.failuresOnly, attrs: 'data-action="failures-only"' }) : ""}<button class="btn small" data-action="check-now">${W.icon("sync")}Check now</button>` };
+      bar = { crumbs: [["Activity"]], place: `Checked at ${session.checkedAt}`, actions: `${hasFailed ? UI.check("Failures only", { text: "Failures only", checked: session.failuresOnly, attrs: 'data-action="failures-only"' }) : ""}<button class="btn small" data-action="check-now">${W.icon("sync")}Check now</button>` };
       body = list.length
-        ? RX.activity(list)
-        : RX.empty({ glyph: "activity", text: session.failuresOnly ? "No failed activity." : "Uploads, moves and links show here." });
+        ? UI.activity(list)
+        : UI.empty({ glyph: "activity", text: session.failuresOnly ? "No failed actions." : "Uploads, moves and links show here." });
     } else if (session.view === "settings") {
       bar = { crumbs: [["Settings"]] };
       body = renderLiveSettings();
     } else {
-      const crumbs = [["My drive", "c-list", ""]];
+      const crumbs = [["My drive", "list", ""]];
       if (session.folder) {
         const parts = session.folder.split("/");
         parts.forEach((part, index) => {
           const sub = parts.slice(0, index + 1).join("/");
-          crumbs.push([part, index < parts.length - 1 ? (RX.folderScreen(sub) || "c-list") : undefined, index < parts.length - 1 ? sub : undefined]);
+          crumbs.push([part, index < parts.length - 1 ? (UI.folderScreen(sub) || "list") : undefined, index < parts.length - 1 ? sub : undefined]);
         });
       }
       const childFolders = sortFoldersList(
@@ -839,72 +919,76 @@
       const curFiles = visibleFilesForSession();
       const filtering = session.typeFilter.size > 0;
       const shownFolders = childFolders;
-      const typeFilter = { value: session.typeFilter, counts: RX.typeCounts(baseFiles) };
-      bar = { crumbs, actions: RX.driveActions(), view: session.layout, listGo: "c-list", gridGo: "c-grid", typeFilter };
+      const typeFilter = { value: session.typeFilter, counts: UI.typeCounts(baseFiles) };
+      bar = { crumbs, actions: UI.driveActions(), view: session.layout, listGo: "list", gridGo: "grid", typeFilter, suggest: session.smartSearch && curFiles.length ? { view: "files", ...suggesting } : null };
       const emptyFilterHtml = filtering && !curFiles.length
-        ? RX.empty({
+        ? UI.empty({
             glyph: "filter",
-            text: session.typeFilter.size === 1 ? `No ${RX.typeEmptyNoun(session.typeFilter)} in this folder.` : "No matching files in this folder.",
+            text: session.typeFilter.size === 1 ? `No ${UI.typeEmptyNoun(session.typeFilter)} in this folder.` : "No matching files in this folder.",
             action: '<button type="button" class="btn small" data-action="clear-type-filter">Clear filter</button>',
             live: true,
           })
         : "";
       if (!shownFolders.length && !curFiles.length) {
-        body = emptyFilterHtml || (session.folder ? RX.empty({ glyph: "folder", text: "This folder is empty." }) : RX.emptyDrive());
+        body = emptyFilterHtml || (session.folder ? UI.empty({ glyph: "folder", text: "This folder is empty." }) : UI.emptyDrive());
       } else {
         body = session.layout === "grid"
-          ? RX.grid({ files: curFiles, folders: shownFolders, selected: selectedArr, menuFor, parent: session.folder, selectAllState: selectAllStateOf(curFiles), fileMenuItems: LIVE_FILE_MENU, emptyFiles: emptyFilterHtml })
-          : RX.list({ files: curFiles, folders: shownFolders, selected: selectedArr, menuFor, sortBy: session.sort.files.key, sortDir: session.sort.files.dir, folderSortBy: session.sort.folders.key, folderSortDir: session.sort.folders.dir, parent: session.folder, selectAllState: selectAllStateOf(curFiles), fileMenuItems: LIVE_FILE_MENU, emptyFiles: emptyFilterHtml });
+          ? UI.grid({ files: curFiles, folders: shownFolders, selected: selectedArr, menuFor, parent: session.folder, selectAllState: selectAllStateOf(curFiles), fileMenuItems: LIVE_FILE_MENU, emptyFiles: emptyFilterHtml })
+          : UI.list({ files: curFiles, folders: shownFolders, selected: selectedArr, menuFor, sortBy: session.sort.files.key, sortDir: session.sort.files.dir, folderSortBy: session.sort.folders.key, folderSortDir: session.sort.folders.dir, parent: session.folder, selectAllState: selectAllStateOf(curFiles), fileMenuItems: LIVE_FILE_MENU, emptyFiles: emptyFilterHtml });
       }
     }
-    if (session.announceText) body += `<span hidden data-announce="${W.esc(session.announceText)}"></span>`;
     const classes = [
-      session.selected.size ? "rx-with-bar" : "",
-      session.drawer ? "rx-with-drawer" : "",
-      session.drawer?.open ? "rx-drawer-open" : "",
+      session.selected.size ? "has-selection-bar" : "",
+      session.drawer ? "has-upload-drawer" : "",
+      session.drawer?.open ? "is-upload-drawer-open" : "",
     ].filter(Boolean).join(" ");
     const hadSidebar = Boolean(root.querySelector(".sidebar.open"));
-    const hadAsk = Boolean(root.querySelector(".rx-assist"));
-    const hadTagDialog = Boolean(root.querySelector(".rx-tag-dialog"));
-    const hadTypeMenu = Boolean(root.querySelector(".rx-type-menu:not([hidden])"));
-    const prevToastId = Number(root.querySelector(".rx-toasts .toast")?.dataset.toastId || 0);
+    const hadAsk = Boolean(root.querySelector(".assistant-panel"));
+    const hadTagDialog = Boolean(root.querySelector(".tag-dialog"));
+    const hadTypeMenu = Boolean(root.querySelector(".type-filter-menu:not([hidden])"));
+    const prevToastId = Number(root.querySelector(".toast-stack .toast")?.dataset.toastId || 0);
     const bottom = [
-      session.selected.size ? RX.selbar({ count: session.selected.size, trash: session.view === "trash" }) : "",
-      session.drawer ? RX.drawer({ ...session.drawer, toggle: "c-uploading" }) : "",
-      session.toast && !session.modal ? RX.toasts([session.toast]) : "",
+      session.toast && !session.modal ? UI.toasts([session.toast]) : "",
+      session.selected.size ? UI.selbar({ count: session.selected.size, trash: session.view === "trash" }) : "",
+      session.drawer ? UI.drawer({ ...session.drawer, toggle: "uploading" }) : "",
     ].join("");
-    const assist = session.ask.open ? RX.assist({ mode: session.ask.mode, turns: session.ask.turns, source: session.ask.source }) : "";
+    const assist = session.ask.open ? UI.assist({ mode: session.ask.mode, turns: session.ask.turns, source: session.ask.source }) : "";
     const overlay = renderLiveModal();
-    root.innerHTML = RX.page({ header, sidebar, bar, body, assist, overlay, bottom, classes });
+    const suggest = session.suggest ? UI.suggestPanel(session.suggest) : "";
+    const hadSuggest = Boolean(root.querySelector(".suggest-panel"));
+    const slideDock = W.dockMotion.keep(root);
+    root.innerHTML = UI.page({ header, sidebar, bar, body, assist, suggest, overlay, bottom, classes, announce: session.announceText });
+    slideDock();
     W.floatActions.place(root);
     if (session.typeMenuOpen) {
-      const typeWrap = root.querySelector(".rx-type-wrap");
+      const typeWrap = root.querySelector(".type-filter-wrap");
       if (typeWrap) {
         setTypeMenuOpen(typeWrap, true);
         if (hadTypeMenu) {
-          typeWrap.querySelector(".rx-type-menu")?.classList.add("rx-settled");
-          typeWrap.querySelector(".rx-type-backdrop")?.classList.add("rx-settled");
+          typeWrap.querySelector(".type-filter-menu")?.classList.add("is-settled");
+          typeWrap.querySelector(".type-filter-backdrop")?.classList.add("is-settled");
         }
       } else {
         session.typeMenuOpen = false;
       }
     }
     if (hadSidebar && session.navOpen) {
-      root.querySelector(".sidebar.open")?.classList.add("rx-settled");
-      root.querySelector(".nav-backdrop")?.classList.add("rx-settled");
+      root.querySelector(".sidebar.open")?.classList.add("is-settled");
+      root.querySelector(".nav-backdrop")?.classList.add("is-settled");
     }
     if (hadAsk && session.ask.open) {
-      root.querySelector(".rx-assist")?.classList.add("rx-settled");
-      root.querySelector(".rx-ask-scrim")?.classList.add("rx-settled");
+      root.querySelector(".assistant-panel")?.classList.add("is-settled");
+      root.querySelector(".ask-scrim")?.classList.add("is-settled");
     }
+    if (hadSuggest) for (const part of root.querySelectorAll(".suggest-panel, .suggest-scrim")) part.classList.add("is-settled");
     if (hadTagDialog && session.modal?.type === "add-tag") {
-      root.querySelector(".rx-tag-dialog")?.classList.add("rx-settled");
+      root.querySelector(".tag-dialog")?.classList.add("is-settled");
     }
     if (session.toast && !session.modal) {
-      const toastEl = root.querySelector(".rx-toasts .toast");
+      const toastEl = root.querySelector(".toast-stack .toast");
       if (toastEl) {
         toastEl.dataset.toastId = String(session.toastId);
-        if (prevToastId && prevToastId === session.toastId) toastEl.classList.add("rx-settled");
+        if (prevToastId && prevToastId === session.toastId) toastEl.classList.add("is-settled");
       }
     }
     syncToastTimer();
@@ -913,7 +997,7 @@
     current = reportStateForSession();
     currentArgs = undefined;
     if (inShell) window.parent.postMessage({ source: "0gdrive-web-review", state: current, standalone: false }, "*");
-    const place = `${session.view}|${session.folder}|${session.searchQuery}`;
+    const place = placeOf();
     const moved = renderedPlace !== null && place !== renderedPlace;
     renderedPlace = place;
     const endedSelection = renderedSelection > 0 && session.selected.size === 0;
@@ -925,23 +1009,25 @@
       if (session.modal.type === "new-folder") root.querySelector("#new-folder-name")?.focus();
       else if (session.modal.type === "rename-file") { const inp = root.querySelector("#rename-name"); inp?.focus(); inp?.select(); }
       else if (session.modal.type === "rename-folder") { const inp = root.querySelector("#rename-folder-name"); inp?.focus(); inp?.select(); }
-      else if (session.modal.type === "add-tag") root.querySelector("#rx-tag-q")?.focus({ preventScroll: true });
+      else if (session.modal.type === "add-tag") root.querySelector("#tag-picker-q")?.focus({ preventScroll: true });
       else W.focus.intoDialog(root);
     } else if (kept) keepFocus(kept, { moved, fromModal, fromSidebar, endedSelection });
+    syncAssistRole();
     W.focus.hold(root);
     W.view.reveal(document.activeElement);
     if (scrollAsk) {
-      const log = root.querySelector(".rx-ask-log");
+      const log = root.querySelector(".ask-log");
       if (log) log.scrollTop = log.scrollHeight;
     }
     announce();
     session.announceText = "";
+    uploadTray.sync();
     if (!initial) report(undefined);
   }
 
   function openLiveModal(modal) {
     const active = document.activeElement;
-    modalOpener = W.focus.place(root, active?.closest?.(".rx-menu") ? active.closest(".rx-anchor").querySelector(":scope > .rx-more") : active);
+    modalOpener = W.focus.place(root, active?.closest?.(".action-menu") ? active.closest(".menu-anchor").querySelector(":scope > .more-btn") : active);
     session.menu = null;
     session.typeMenuOpen = false;
     setToast(null);
@@ -949,8 +1035,8 @@
     renderLive();
   }
 
-  const FIRST_ROW_MENU_ITEM = '.rx-menu [role="menuitem"]';
-  const rowMenuButton = ({ kind, id }) => `${kind === "folder" ? `[data-folder-path="${CSS.escape(id)}"]` : `[data-file-id="${CSS.escape(id)}"]`} .rx-anchor > .rx-more`;
+  const FIRST_ROW_MENU_ITEM = '.action-menu [role="menuitem"]';
+  const rowMenuButton = ({ kind, id }) => `${kind === "folder" ? `[data-folder-path="${CSS.escape(id)}"]` : `[data-file-id="${CSS.escape(id)}"]`} .menu-anchor > .more-btn`;
 
   function closeLiveMenu() {
     const button = rowMenuButton(session.menu);
@@ -967,7 +1053,7 @@
     return true;
   }
 
-  const SELECTION_ACTION_EXCLUDE = ".row-actions, .rx-row-icons, .rx-row-more, .rx-overlay, .rx-corner, .rx-anchor, .rx-more, .rx-menu, .acts, .tile-actions, .tile-acts, .kebab, .menu, .link.in-text";
+  const SELECTION_ACTION_EXCLUDE = ".row-actions, .row-act-icons, .row-more-btn, .app-overlay, .corner-slot, .menu-anchor, .more-btn, .action-menu, .acts, .tile-actions, .tile-acts, .kebab, .menu, .link.in-text";
 
   function clearSelection() {
     if (!session) return;
@@ -977,10 +1063,10 @@
   }
 
   function getVisibleSelectableItems() {
-    return [...root.querySelectorAll(".rx-files tr[data-file-id], .rx-files .tile[data-file-id]")];
+    return [...root.querySelectorAll(".files-pane tr[data-file-id], .files-pane .tile[data-file-id]")];
   }
 
-  function applyFileSelection(holder, event) {
+  function applyFileSelection(holder, event, { replace = false } = {}) {
     const id = holder.dataset.fileId;
     if (!id) return;
     session.lastToggled = id;
@@ -1019,6 +1105,10 @@
           session.selected = new Set(rangeIds);
         }
       }
+    } else if (replace && !hasCtrlOrMeta) {
+      session.selected = new Set([id]);
+      session.selectionAnchorId = id;
+      session.selectionAnchorIdx = clickedIdx;
     } else {
       if (session.selected.has(id)) session.selected.delete(id);
       else session.selected.add(id);
@@ -1051,11 +1141,11 @@
   function validateNewFolder(input) {
     const scope = input.closest("[data-name-scope]");
     const btn = scope?.querySelector("[data-create]");
-    const errBox = scope?.querySelector(".rx-error");
+    const errBox = scope?.querySelector(".inline-error");
     if (!btn || !errBox) return false;
     const name = input.value.trim();
     let problem = "";
-    if (name.includes("/")) problem = "The name can’t contain “/”.";
+    if (name.includes("/")) problem = "The name cannot contain “/”.";
     else if (name && session.folders.some((f) => parentOf(f.path) === session.folder && nameOf(f.path).toLowerCase() === name.toLowerCase())) {
       problem = `A folder named “${W.esc(name)}” already exists here.`;
     }
@@ -1091,7 +1181,7 @@
   function validateRename(input) {
     const form = input.closest("form");
     const btn = form?.querySelector('button[type="submit"]');
-    const errBox = form?.querySelector(".rx-error");
+    const errBox = form?.querySelector(".inline-error");
     if (!btn || !errBox || !session.modal) return false;
     const name = input.value.trim();
     let problem = "";
@@ -1099,7 +1189,7 @@
     if (session.modal.type === "rename-file") {
       const file = session.files.find((f) => f.id === session.modal.id);
       unchanged = Boolean(file && name === file.name);
-      if (name.includes("/")) problem = "The name can’t contain “/”.";
+      if (name.includes("/")) problem = "The name cannot contain “/”.";
       else if (name && !unchanged && session.files.some((f) => f.id !== file?.id && f.folder === file?.folder && f.name.toLowerCase() === name.toLowerCase())) {
         problem = `A file named “${W.esc(name)}” already exists here.`;
       }
@@ -1108,7 +1198,7 @@
       const oldBase = nameOf(oldPath);
       const parent = parentOf(oldPath);
       unchanged = name === oldBase;
-      if (name.includes("/")) problem = "The name can’t contain “/”.";
+      if (name.includes("/")) problem = "The name cannot contain “/”.";
       else if (name && !unchanged && session.folders.some((f) => f.path !== oldPath && parentOf(f.path) === parent && nameOf(f.path).toLowerCase() === name.toLowerCase())) {
         problem = `A folder named “${W.esc(name)}” already exists here.`;
       }
@@ -1166,12 +1256,13 @@
     }
   }
 
-  W.onMoveCommit = (destPath, addedPaths) => {
-    if (!liveActive() || session.modal?.type !== "move") return false;
+  function commitMove({ kind, ids = [], path = "", destPath, addedPaths = [], fromDialog = false }) {
+    if (!liveActive()) return false;
     const snapFolders = session.folders.map((f) => ({ ...f }));
     const snapFiles = session.files.map((f) => ({ ...f, tags: [...f.tags] }));
     const snapFolder = session.folder;
     const snapExpanded = new Set(session.expandedFolders);
+    const snapSelected = new Set(session.selected);
     const stamp = nowStamp();
     for (const p of addedPaths || []) {
       if (!session.folders.some((f) => f.path === p)) {
@@ -1180,9 +1271,11 @@
       }
     }
     const destLabel = nameOf(destPath);
-    if (session.modal.kind === "folder") {
-      const oldPath = session.modal.path;
+    if (kind === "folder") {
+      const oldPath = path;
+      if (!oldPath || destPath === parentOf(oldPath) || destPath === oldPath || destPath.startsWith(`${oldPath}/`)) return false;
       const base = nameOf(oldPath);
+      if (session.folders.some((f) => parentOf(f.path) === destPath && f.path !== oldPath && nameOf(f.path).toLowerCase() === base.toLowerCase())) return false;
       const newPath = destPath ? `${destPath}/${base}` : base;
       const rewrite = (p) => (p === oldPath ? newPath : p.startsWith(`${oldPath}/`) ? `${newPath}${p.slice(oldPath.length)}` : p);
       for (const f of session.folders) f.path = rewrite(f.path);
@@ -1192,27 +1285,66 @@
       if (destPath) session.expandedFolders.add(destPath);
       addActivity("move", `<b>${W.esc(base)}</b> moved to ${W.esc(destLabel)}.`);
       session.modal = null;
+      session.menu = null;
       setToast({
         text: `Moved ${base} to ${destLabel}`,
         action: "Undo",
-        undo: () => { session.folders = snapFolders; session.files = snapFiles; session.folder = snapFolder; session.expandedFolders = snapExpanded; },
+        undo: () => {
+          session.folders = snapFolders;
+          session.files = snapFiles;
+          session.folder = snapFolder;
+          session.expandedFolders = snapExpanded;
+          session.selected = snapSelected;
+          session.announceText = `Undid move of ${base}.`;
+        },
       });
       renderLive();
       return true;
     }
-    const movedFiles = session.files.filter((f) => session.modal.ids.includes(f.id));
-    for (const file of movedFiles) file.folder = destPath;
-    clearSelection();
+    const movedFiles = session.files.filter((f) => ids.includes(f.id) && f.folder !== destPath);
+    if (!movedFiles.length) return false;
+    for (const file of movedFiles) {
+      file.folder = destPath;
+      session.selected.delete(file.id);
+    }
+    if (fromDialog) clearSelection();
+    else {
+      if (session.selectionAnchorId && !session.selected.has(session.selectionAnchorId)) {
+        session.selectionAnchorId = null;
+        session.selectionAnchorIdx = -1;
+      }
+      pruneSelectionToVisible();
+    }
     const label = movedFiles.length === 1 ? movedFiles[0].name : `${movedFiles.length} files`;
     addActivity("move", `<b>${W.esc(label)}</b> moved to ${W.esc(destLabel)}.`);
     session.modal = null;
+    session.menu = null;
     setToast({
       text: `Moved ${label} to ${destLabel}`,
       action: "Undo",
-      undo: () => { session.folders = snapFolders; session.files = snapFiles; session.folder = snapFolder; session.expandedFolders = snapExpanded; },
+      undo: () => {
+        session.folders = snapFolders;
+        session.files = snapFiles;
+        session.folder = snapFolder;
+        session.expandedFolders = snapExpanded;
+        session.selected = snapSelected;
+        session.announceText = `Undid move of ${label}.`;
+      },
     });
     renderLive();
     return true;
+  }
+
+  W.onMoveCommit = (destPath, addedPaths) => {
+    if (!liveActive() || session.modal?.type !== "move") return false;
+    return commitMove({
+      kind: session.modal.kind === "folder" ? "folder" : "files",
+      ids: session.modal.ids || [],
+      path: session.modal.path || "",
+      destPath,
+      addedPaths,
+      fromDialog: true,
+    });
   };
 
   function trashFiles(ids) {
@@ -1291,7 +1423,7 @@
     clearSelection();
     session.menu = null;
     const label = toRestore.length === 1 ? toRestore[0].name : `${toRestore.length} files`;
-    addActivity("restore", `Restored <b>${W.esc(label)}</b> from trash.`);
+    addActivity("restore", `Restored <b>${W.esc(label)}</b> from Trash.`);
     setToast({ text: `Restored ${label}` });
     renderLive();
   }
@@ -1314,7 +1446,7 @@
     session.trash = [];
     clearSelection();
     session.modal = null;
-    addActivity("trash", `Emptied trash (${n} ${n === 1 ? "file" : "files"} deleted forever).`);
+    addActivity("trash", `Emptied Trash (${n} ${n === 1 ? "file" : "files"} deleted forever).`);
     setToast({ text: "Trash emptied" });
     renderLive();
   }
@@ -1377,7 +1509,8 @@
     session.files.unshift(newFile);
     const prevRows = session.drawer ? session.drawer.rows : [];
     const rows = [...prevRows, { name, state: "done" }];
-    session.drawer = { head: `${rows.length} of ${rows.length} uploaded`, rows, open: true };
+    session.drawer = { head: rows.length === 1 ? "1 file uploaded" : `${rows.length} files uploaded`, rows, open: true };
+    session.announceText = W.ui.uploadState(rows).announcement;
     addActivity("check", `<b>${W.esc(name)}</b> uploaded to ${W.esc(nameOf(dest))}.`);
     renderLive({ focus });
   }
@@ -1399,7 +1532,7 @@
     session.ask.mode = "chat";
     const turn = buildAskTurn(q);
     session.ask.turns = [...session.ask.turns, turn];
-    const answer = turn.answer.replace(/<button type="button" class="rx-ask-cite[\s\S]*?<\/button>|<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const answer = turn.answer.replace(/<button type="button" class="ask-cite[\s\S]*?<\/button>|<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     session.announceText = `Answer ready: ${answer.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? answer}`;
     renderLive({ scrollAsk: true, focus: ASK_TARGET });
   }
@@ -1425,54 +1558,74 @@
     else if (commandLabel === "Move to trash") trashFiles([fileId]);
   }
   const MENU_PARENT = {
-    "c-menu": "c-list",
-    "c-menu-narrow": "c-list-narrow",
-    "c-folder-menu": "c-list",
-    "c-grid-menu": "c-grid",
-    "c-grid-folder-menu": "c-grid",
-    "c-trash-menu": "c-trash",
-    "c-trash-grid-menu": "c-trash-grid",
-    "c-phone-row-menu": "c-phone-list",
+    "menu": "list",
+    "menu-narrow": "list-narrow",
+    "folder-menu": "list",
+    "grid-menu": "grid",
+    "grid-folder-menu": "grid",
+    "trash-menu": "trash",
+    "trash-grid-menu": "trash-grid",
+    "phone-row-menu": "phone-list",
   };
 
-  const widthOf = (state) => entries.find(([name]) => name === state)?.[2] ?? 1280;
+  const widthOf = (state, look = W.look) => widthsMap[look === "upstream" ? "upstream" : "0g-ai"].get(state) ?? 1280;
 
   W.size = () => {
     const app = root.querySelector(".app");
     app.style.minHeight = "0";
     const height = Math.ceil(app.getBoundingClientRect().height);
     app.style.minHeight = "";
-    const width = widthOf(current);
+    const width = widthOf(current, W.look);
     return { w: width, h: Math.max(height, MIN_HEIGHT[width] ?? 0) };
   };
 
   function show(state, args) {
-    root.innerHTML = W.screens[state](args);
+    W.dragDrop?.reset();
+    const screens = screensFor(W.look);
+    root.innerHTML = screens[state](args);
     W.floatActions.place(root);
     for (const box of root.querySelectorAll("[data-indeterminate]")) box.indeterminate = true;
     initTagPicker();
     current = state;
     currentArgs = args;
-    if (inShell) window.parent.postMessage({ source: "0gdrive-web-review", state, standalone: Boolean(root.querySelector(".rx-standalone")) }, "*");
+    if (inShell) window.parent.postMessage({ source: "0gdrive-web-review", state, standalone: Boolean(root.querySelector(".standalone-view")) }, "*");
     if (html.classList.contains("window")) {
       const size = W.size();
       Object.assign(root.style, { width: `${size.w}px`, height: `${size.h}px` });
     }
+    syncAssistRole();
     W.focus.hold(root);
+    uploadTray.sync();
   }
   W.show = show;
-  window.addEventListener("resize", () => W.focus.hold(root));
+  window.addEventListener("resize", () => {
+    syncAssistRole();
+    W.focus.hold(root);
+  });
+
+  function syncAssistRole() {
+    if (root.querySelector(".spec-page")) return;
+    const panel = root.querySelector(".assistant-panel, .suggest-panel");
+    if (!panel) return;
+    if (window.innerWidth <= 760) {
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+    } else {
+      panel.setAttribute("role", "region");
+      panel.removeAttribute("aria-modal");
+    }
+  }
 
   function report(state) {
     requestAnimationFrame(() => window.MockupFrame.ready({ size: W.size(), state }));
   }
 
-  const live = capture ? document.body.appendChild(Object.assign(document.createElement("div"), { className: "sr-only live-region" })) : null;
-  live?.setAttribute("role", "status");
+  const live = document.body.appendChild(Object.assign(document.createElement("div"), { className: "sr-only live-region" }));
+  live.setAttribute("role", "status");
 
   function announce() {
     if (!live) return;
-    const toasts = [...root.querySelectorAll(".rx-toasts:not(.rx-toasts-static) .toast-text")].map((toast) => toast.textContent.trim());
+    const toasts = [...root.querySelectorAll(".toast-stack:not(.toast-stack-static) .toast-text")].map((toast) => toast.textContent.trim());
     const text = [root.querySelector("[data-announce]")?.dataset.announce, ...toasts].filter(Boolean).join(" ");
     const serial = ++announced;
     live.textContent = "";
@@ -1482,7 +1635,7 @@
   }
 
   function navigate(state, args) {
-    if (liveEnabled && LIVE_ENTRY_STATES.has(state)) {
+    if (isLiveEnabled() && LIVE_ENTRY_STATES.has(state)) {
       const from = W.focus.place(root, document.activeElement);
       seedSessionFor(state);
       if (session.modal) modalOpener = from;
@@ -1504,7 +1657,7 @@
       beforeModal = MENU_PARENT[prev] ? (beforeMenu || MENU_PARENT[prev]) : prev;
       modalOpener = MENU_PARENT[prev] ? menuOpener : from;
     } else if (!nowIsModal) beforeModal = null;
-    if (nowIsAsk && !prevWasAsk) beforeAsk = prev === "c-phone-menu" ? "c-phone-list" : MENU_PARENT[prev] ? (beforeMenu || MENU_PARENT[prev]) : prev;
+    if (nowIsAsk && !prevWasAsk) beforeAsk = prev === "phone-menu" ? "phone-list" : MENU_PARENT[prev] ? (beforeMenu || MENU_PARENT[prev]) : prev;
     else if (!nowIsAsk) beforeAsk = null;
     const placed = focusStep(state);
     if (nowIsModal && !placed) W.focus.intoDialog(root);
@@ -1524,13 +1677,15 @@
       root.querySelector(selector)?.focus();
       return true;
     };
-    if (state === "c-new-folder" || state === "c-new-folder-taken") return into("#new-folder-name");
-    if (state === "c-new-folder-done") return into('.folder-row .folder-open[title="Leases"]');
-    if (state === "c-move-new" || state === "c-move-new-taken") return into("#move-new-name");
-    if (state.startsWith("c-upload-cancelled-all")) return into(".rx-drawer-clear");
+    if (state === "start" || state === "start-phone" || state === "start-landscape") return into(".welcome-cta");
+    if (state === "wallet-picker") return into(".step-back .link");
+    if (state === "new-folder" || state === "new-folder-taken") return into("#new-folder-name");
+    if (state === "new-folder-done") return into('.folder-row .folder-open[title="Leases"]');
+    if (state === "move-new" || state === "move-new-taken") return into("#move-new-name");
+    if (state.startsWith("upload-cancelled-all")) return into(".upload-drawer-clear");
     if (MENU_PARENT[state]) return into(FIRST_ROW_MENU_ITEM);
-    if (state === "c-add-tag") {
-      root.querySelector("#rx-tag-q")?.focus({ preventScroll: true });
+    if (state === "add-tag") {
+      root.querySelector("#tag-picker-q")?.focus({ preventScroll: true });
       return true;
     }
     if (ASK_STATES.has(state)) return openAsk();
@@ -1538,8 +1693,8 @@
   }
 
   function focusAfterCancel(at) {
-    const cancels = [...root.querySelectorAll(".rx-drawer-row")].map((row) => row.querySelector(".rx-drawer-cancel"));
-    const order = [...cancels.slice(at + 1), ...cancels.slice(0, Math.max(at, 0)).reverse(), root.querySelector(".rx-drawer-cancel-all"), root.querySelector(".rx-drawer-clear")];
+    const cancels = [...root.querySelectorAll(".upload-drawer-row")].map((row) => row.querySelector(".upload-drawer-cancel"));
+    const order = [...cancels.slice(at + 1), ...cancels.slice(0, Math.max(at, 0)).reverse(), root.querySelector(".upload-drawer-cancel-all"), root.querySelector(".upload-drawer-clear")];
     order.some((button) => {
       button?.focus();
       return Boolean(button) && document.activeElement === button;
@@ -1547,8 +1702,8 @@
   }
 
   function initTagPicker() {
-    const list = root.querySelector("#rx-tag-list");
-    if (!list || !W.rx?.tagPickerData) {
+    const list = root.querySelector("#tag-list");
+    if (!list || !W.ui?.tagPickerData) {
       tagState = null;
       return;
     }
@@ -1570,10 +1725,10 @@
         seq: session.tagSeq,
         total,
       };
-      tagState.opts = W.rx.tagModel(tagState).opts;
+      tagState.opts = W.ui.tagModel(tagState).opts;
       return;
     }
-    const data = W.rx.tagPickerData();
+    const data = W.ui.tagPickerData();
     tagState = {
       own: data.own,
       topics: data.topics,
@@ -1585,22 +1740,22 @@
       seq: 0,
       total: 2,
     };
-    tagState.opts = W.rx.tagModel(tagState).opts;
+    tagState.opts = W.ui.tagModel(tagState).opts;
   }
 
   function renderTagPicker() {
     if (!tagState) return;
-    const list = root.querySelector("#rx-tag-list");
-    const input = root.querySelector("#rx-tag-q");
-    const apply = root.querySelector("#rx-tag-apply");
+    const list = root.querySelector("#tag-list");
+    const input = root.querySelector("#tag-picker-q");
+    const apply = root.querySelector("#tag-picker-apply");
     if (!list || !input || !apply) return;
-    const model = W.rx.tagModel(tagState);
+    const model = W.ui.tagModel(tagState);
     tagState.opts = model.opts;
     if (tagState.active >= model.opts.length) tagState.active = model.opts.length - 1;
-    list.innerHTML = W.rx.tagListHtml({ model, staged: tagState.staged, active: tagState.active });
+    list.innerHTML = W.ui.tagListHtml({ model, staged: tagState.staged, active: tagState.active });
     if (tagState.active >= 0 && tagState.active < model.opts.length) {
-      input.setAttribute("aria-activedescendant", `rx-tag-opt-${tagState.active}`);
-      list.querySelector(`#rx-tag-opt-${tagState.active}`)?.scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", `tag-opt-${tagState.active}`);
+      list.querySelector(`#tag-opt-${tagState.active}`)?.scrollIntoView({ block: "nearest" });
     } else {
       input.removeAttribute("aria-activedescendant");
     }
@@ -1636,9 +1791,9 @@
     tagState.created.push({ id, name, kind: "own", state: "none", n: 0, total: tagState.total || 2 });
     tagState.staged.set(id, "all");
     tagState.query = "";
-    const input = root.querySelector("#rx-tag-q");
+    const input = root.querySelector("#tag-picker-q");
     if (input) input.value = "";
-    const model = W.rx.tagModel(tagState);
+    const model = W.ui.tagModel(tagState);
     tagState.active = model.opts.findIndex((o) => o.id === id);
     renderTagPicker();
   }
@@ -1653,27 +1808,27 @@
   }
 
   function closeAsk() {
-    navigate(beforeAsk || "c-list");
+    navigate(beforeAsk || "list");
     W.focus.first(root, ASK_OPENER);
   }
 
   function closeMenu({ refocus = false } = {}) {
     const opener = menuOpener;
-    navigate(beforeMenu || MENU_PARENT[current] || "c-list");
+    navigate(beforeMenu || MENU_PARENT[current] || "list");
     if (refocus) W.focus.back(root, opener);
   }
 
   W.closeRowMenu = () => {
     if (liveActive() && session.menu) return closeLiveMenu();
-    const button = !root.querySelector(".spec-page") && root.querySelector(".rx-anchor:has(> .rx-menu) > .rx-more");
+    const button = !root.querySelector(".spec-page") && root.querySelector(".menu-anchor:has(> .action-menu) > .more-btn");
     if (!button) return;
     const label = button.getAttribute("aria-label");
     closeMenu();
-    root.querySelector(`.rx-anchor > .rx-more[aria-label="${CSS.escape(label)}"]`)?.focus();
+    root.querySelector(`.menu-anchor > .more-btn[aria-label="${CSS.escape(label)}"]`)?.focus();
   };
 
   function closeDrawer() {
-    navigate(root.querySelector('.rx-nav-head [aria-label="Close navigation"]')?.dataset.go || "c-phone-list");
+    navigate(root.querySelector('.nav-head [aria-label="Close navigation"]')?.dataset.go || "phone-list");
     W.focus.first(root, [".nav-toggle"]);
   }
 
@@ -1691,32 +1846,44 @@
   let selectTypedWrap = null;
 
   function setSelectOpen(wrap, open) {
-    const btn = wrap?.querySelector(".rx-select");
-    const backdrop = wrap?.querySelector(".rx-select-backdrop");
-    const menu = wrap?.querySelector(".rx-select-menu");
+    const btn = wrap?.querySelector(".ui-select");
+    const backdrop = wrap?.querySelector(".ui-select-backdrop");
+    const menu = wrap?.querySelector(".ui-select-menu");
     if (!menu) return;
+    const wasOpen = !menu.hidden;
     if (open) closeSelects(wrap);
     menu.hidden = !open;
     if (backdrop) backdrop.hidden = !open;
     if (btn) btn.setAttribute("aria-expanded", String(open));
+    if (open && window.innerWidth <= 760) {
+      const label = menu.querySelector(".ui-select-title")?.textContent?.trim() || "Options";
+      menu.setAttribute("role", "dialog");
+      menu.setAttribute("aria-modal", "true");
+      menu.setAttribute("aria-label", label);
+    } else {
+      menu.removeAttribute("role");
+      menu.removeAttribute("aria-modal");
+      menu.removeAttribute("aria-label");
+    }
+    if (wasOpen !== Boolean(open)) W.focus.hold(root);
   }
 
   function closeSelects(except = null) {
-    for (const wrap of root.querySelectorAll(".rx-select-wrap")) {
+    for (const wrap of root.querySelectorAll(".ui-select-wrap")) {
       if (wrap === except) continue;
       setSelectOpen(wrap, false);
     }
   }
 
   function chooseSelectOption(wrap, option, { close = true, refocus = true } = {}) {
-    const btn = wrap?.querySelector(".rx-select");
-    const val = btn?.querySelector(".rx-select-value");
-    for (const item of wrap.querySelectorAll('.rx-select-menu button[role="option"]')) {
+    const btn = wrap?.querySelector(".ui-select");
+    const val = btn?.querySelector(".ui-select-value");
+    for (const item of wrap.querySelectorAll('.ui-select-menu button[role="option"]')) {
       const selected = item === option;
       item.setAttribute("aria-selected", String(selected));
       item.classList.toggle("selected", selected);
     }
-    if (val) val.textContent = option.querySelector(".rx-select-opt")?.textContent || option.textContent.trim();
+    if (val) val.textContent = option.querySelector(".ui-select-opt")?.textContent || option.textContent.trim();
     if (close) {
       setSelectOpen(wrap, false);
       if (refocus) btn?.focus();
@@ -1725,8 +1892,8 @@
 
   function setDriveTreeOpen(caret, open) {
     caret.setAttribute("aria-expanded", String(open));
-    caret.setAttribute("aria-label", W.rx.driveTreeLabel(open));
-    document.getElementById(caret.getAttribute("aria-controls"))?.classList.toggle("rx-folded", !open);
+    caret.setAttribute("aria-label", W.ui.driveTreeLabel(open));
+    document.getElementById(caret.getAttribute("aria-controls"))?.classList.toggle("is-folded", !open);
     if (liveActive()) session.driveTreeOpen = open;
   }
 
@@ -1748,18 +1915,18 @@
 
   function startUpload() {
     showDrive();
-    triggerSimulatedUpload({ focus: ".sidebar .rx-new" });
+    triggerSimulatedUpload({ focus: ".sidebar .new-btn" });
   }
 
   function handlePlacesClick(event) {
     const t = event.target;
-    const caret = t.closest(".rx-drive-caret");
+    const caret = t.closest(".drive-caret");
     if (caret) {
       event.preventDefault();
       setDriveTreeOpen(caret, caret.getAttribute("aria-expanded") !== "true");
       return true;
     }
-    const item = t.closest('.rx-new-menu [role="menuitem"]');
+    const item = t.closest('.new-menu [role="menuitem"]');
     if (!item || !liveActive()) return false;
     event.preventDefault();
     if (item.dataset.new === "folder") startNewFolder();
@@ -1768,10 +1935,11 @@
   }
 
   function setTypeMenuOpen(wrap, open) {
-    const btn = wrap?.querySelector(".rx-type-trigger");
-    const backdrop = wrap?.querySelector(".rx-type-backdrop");
-    const menu = wrap?.querySelector(".rx-type-menu");
+    const btn = wrap?.querySelector(".type-filter-trigger");
+    const backdrop = wrap?.querySelector(".type-filter-backdrop");
+    const menu = wrap?.querySelector(".type-filter-menu");
     if (!menu) return;
+    const wasOpen = !menu.hidden;
     if (open) {
       closeSelects();
       closeTypeMenus(wrap);
@@ -1780,7 +1948,7 @@
     menu.hidden = !open;
     if (backdrop) backdrop.hidden = !open;
     if (btn) btn.setAttribute("aria-expanded", String(open));
-    if (liveActive() && wrap === root.querySelector(".rx-type-wrap")) session.typeMenuOpen = Boolean(open);
+    if (liveActive() && wrap === root.querySelector(".type-filter-wrap")) session.typeMenuOpen = Boolean(open);
     if (open && window.innerWidth <= 760) {
       menu.setAttribute("role", "dialog");
       menu.setAttribute("aria-modal", "true");
@@ -1790,10 +1958,11 @@
       menu.removeAttribute("aria-modal");
       menu.removeAttribute("aria-label");
     }
+    if (wasOpen !== Boolean(open)) W.focus.hold(root);
   }
 
   function closeTypeMenus(except = null) {
-    for (const wrap of root.querySelectorAll(".rx-type-wrap")) {
+    for (const wrap of root.querySelectorAll(".type-filter-wrap")) {
       if (wrap === except) continue;
       setTypeMenuOpen(wrap, false);
     }
@@ -1811,14 +1980,14 @@
       }
       return;
     }
-    const btn = wrap?.querySelector(".rx-type-trigger");
+    const btn = wrap?.querySelector(".type-filter-trigger");
     if (value === "all") {
       setTypeMenuOpen(wrap, false);
-      for (const item of wrap.querySelectorAll('.rx-type-menu button[role="option"]')) {
+      for (const item of wrap.querySelectorAll('.type-filter-menu button[role="option"]')) {
         const selected = item === option;
         item.setAttribute("aria-selected", String(selected));
         item.classList.toggle("selected", selected);
-        const box = item.querySelector(".rx-type-box");
+        const box = item.querySelector(".type-filter-box");
         if (box) {
           box.dataset.state = "none";
           box.replaceChildren();
@@ -1830,13 +1999,13 @@
     const next = option.getAttribute("aria-selected") !== "true";
     option.setAttribute("aria-selected", String(next));
     option.classList.toggle("selected", next);
-    const box = option.querySelector(".rx-type-box");
+    const box = option.querySelector(".type-filter-box");
     if (box) {
       box.dataset.state = next ? "all" : "none";
-      box.innerHTML = next ? W.rx.icon("check", "ico", "3") : "";
+      box.innerHTML = next ? W.ui.icon("check", "ico", "3") : "";
     }
-    const anyActive = [...wrap.querySelectorAll('.rx-type-menu button[role="option"]:not([data-type-value="all"])')].some((el) => el.getAttribute("aria-selected") === "true");
-    const allBtn = wrap.querySelector('.rx-type-menu button[data-type-value="all"]');
+    const anyActive = [...wrap.querySelectorAll('.type-filter-menu button[role="option"]:not([data-type-value="all"])')].some((el) => el.getAttribute("aria-selected") === "true");
+    const allBtn = wrap.querySelector('.type-filter-menu button[data-type-value="all"]');
     if (allBtn) {
       allBtn.setAttribute("aria-selected", String(!anyActive));
       allBtn.classList.toggle("selected", !anyActive);
@@ -1844,12 +2013,12 @@
   }
 
   function applyTheme(nextTheme) {
-    const scrollY = window.scrollY;
+    const restoreView = W.view.keep(root);
     html.dataset.theme = nextTheme;
     html.style.colorScheme = nextTheme;
     if (liveActive()) renderLive();
     else show(current, currentArgs);
-    window.scrollTo(0, scrollY);
+    restoreView();
     if (inShell) window.parent.postMessage({ source: "0gdrive-web-review", theme: nextTheme }, "*");
   }
 
@@ -1881,7 +2050,7 @@
     for (const head of table.querySelectorAll("thead th[aria-sort]")) {
       const active = head === th;
       head.setAttribute("aria-sort", active ? nextDir : "none");
-      const path = head.querySelector(".rx-sort-ico path");
+      const path = head.querySelector(".sort-ico path");
       if (path) path.setAttribute("d", active && nextDir === "ascending" ? SORT_UP_PATH : SORT_DOWN_PATH);
     }
     const factor = nextDir === "ascending" ? 1 : -1;
@@ -1901,30 +2070,79 @@
     }
   }
 
+  let lastPointerType = "";
+  let lastPointerAt = 0;
+  let lastKeyActivateTarget = null;
+  let lastKeyActivateAt = 0;
+  let suppressNextDblclick = false;
+
+  function armSuppressDblclick() {
+    suppressNextDblclick = true;
+    requestAnimationFrame(() => {
+      suppressNextDblclick = false;
+    });
+  }
+
+  function isTouchPointer(event) {
+    if (event.pointerType) return event.pointerType === "touch";
+    if (lastPointerType && Date.now() - lastPointerAt < 1000) return lastPointerType === "touch";
+    return window.matchMedia("(hover: none), (pointer: coarse)").matches;
+  }
+
+  function isKeyboardActivation(event, button) {
+    if (!button || event.detail !== 0) return false;
+    if (event.pointerType && event.pointerType !== "") return false;
+    if (event.isTrusted) return true;
+    return lastKeyActivateTarget === button && Date.now() - lastKeyActivateAt < 500;
+  }
+
+  root.addEventListener("pointerdown", (event) => {
+    lastPointerType = event.pointerType || "";
+    lastPointerAt = Date.now();
+    suppressNextDblclick = false;
+  }, true);
+
+  W.dragDrop?.attach(root, {
+    isLive: liveActive,
+    getSession: () => session,
+    isTouch: () => (lastPointerType && Date.now() - lastPointerAt < 1000 ? lastPointerType === "touch" : window.matchMedia("(hover: none), (pointer: coarse)").matches),
+    nameOf,
+    parentOf,
+    commitMove,
+    uploadExternal: () => triggerSimulatedUpload(),
+  });
+
+  root.addEventListener("keydown", (event) => {
+    if ((event.key === "Enter" || event.key === " ") && event.target?.matches?.(".fname-btn, .folder-open, .tile-media")) {
+      lastKeyActivateTarget = event.target;
+      lastKeyActivateAt = Date.now();
+    }
+  }, true);
+
   root.addEventListener("mousedown", (event) => {
-    if (document.activeElement?.id === "rx-tag-q" && event.target.closest(".rx-tag-opt")) event.preventDefault();
+    if (document.activeElement?.id === "tag-picker-q" && event.target.closest(".tag-opt")) event.preventDefault();
     if (liveActive() && event.shiftKey) {
-      const holder = event.target.closest(".rx-files tr[data-file-id], .rx-files .tile[data-file-id]");
+      const holder = event.target.closest(".files-pane tr[data-file-id], .files-pane .tile[data-file-id]");
       if (holder && !event.target.closest(SELECTION_ACTION_EXCLUDE)) event.preventDefault();
     }
   });
   root.addEventListener("mouseover", (event) => {
-    const toastEl = event.target.closest?.(".rx-toasts .toast");
+    const toastEl = event.target.closest?.(".toast-stack .toast");
     if (toastEl && liveActive() && session?.toast) pauseToastTimer();
   });
   root.addEventListener("mouseout", (event) => {
-    const toastEl = event.target.closest?.(".rx-toasts .toast");
+    const toastEl = event.target.closest?.(".toast-stack .toast");
     if (!toastEl || !liveActive() || !session?.toast) return;
     const next = event.relatedTarget;
     if (next && toastEl.contains(next)) return;
     if (!toastEl.contains(document.activeElement)) resumeToastTimer();
   });
   root.addEventListener("focusin", (event) => {
-    const toastEl = event.target.closest?.(".rx-toasts .toast");
+    const toastEl = event.target.closest?.(".toast-stack .toast");
     if (toastEl && liveActive() && session?.toast) pauseToastTimer();
   });
   root.addEventListener("focusout", (event) => {
-    const toastEl = event.target.closest?.(".rx-toasts .toast");
+    const toastEl = event.target.closest?.(".toast-stack .toast");
     if (!toastEl || !liveActive() || !session?.toast) return;
     const next = event.relatedTarget;
     if (next && toastEl.contains(next)) return;
@@ -1946,7 +2164,7 @@
         expand: (open) => (open ? session.expandedFolders.add(path) : session.expandedFolders.delete(path)),
       };
     }
-    if (target.closest(".sidebar .rx-nav-row:has(.rx-drive-caret) > .nav-item")) {
+    if (target.closest(".sidebar .nav-row:has(.drive-caret) > .nav-item")) {
       return { key: "drive", expanded: () => session.driveTreeOpen, foldable: () => true, expand: (open) => { session.driveTreeOpen = open; } };
     }
     return null;
@@ -1978,7 +2196,7 @@
       renderLive();
       return true;
     }
-    const sortBtn = t.closest("th .rx-sort[data-sort]");
+    const sortBtn = t.closest("th .sort-btn[data-sort]");
     if (sortBtn) {
       event.preventDefault();
       const key = sortBtn.dataset.sort;
@@ -1995,16 +2213,16 @@
       renderLive();
       return true;
     }
-    if (!t.closest(".rx-select-wrap")) closeSelects();
-    if (!t.closest(".rx-type-wrap")) closeTypeMenus();
-    if (t.closest(".rx-ask-menu .danger")) {
+    if (!t.closest(".ui-select-wrap")) closeSelects();
+    if (!t.closest(".type-filter-wrap")) closeTypeMenus();
+    if (t.closest(".ask-menu .danger")) {
       event.preventDefault();
       session.ask.hasKey = false;
       session.ask.mode = "setup";
       renderLive();
       return true;
     }
-    if (t.closest(".rx-ask-key-row .btn.primary")) {
+    if (t.closest(".ask-key-row .btn.primary")) {
       event.preventDefault();
       session.ask.hasKey = true;
       session.ask.mode = "empty";
@@ -2012,20 +2230,20 @@
       renderLive();
       return true;
     }
-    if (t.closest(".rx-ask-new")) {
+    if (t.closest(".ask-new")) {
       event.preventDefault();
       session.ask.mode = "empty";
       session.ask.turns = [];
       renderLive();
       return true;
     }
-    const askSug = t.closest(".rx-ask-sug");
+    const askSug = t.closest(".ask-sug");
     if (askSug) {
       event.preventDefault();
       submitAskQuestion(askSug.textContent.trim());
       return true;
     }
-    const askCite = t.closest(".rx-ask-cite");
+    const askCite = t.closest(".ask-cite");
     if (askCite) {
       event.preventDefault();
       const srcId = askCite.dataset.sourceId || "recovery";
@@ -2034,25 +2252,25 @@
       renderLive();
       return true;
     }
-    if (t.closest(".rx-ask-vw-head .rx-ask-icon")) {
+    if (t.closest(".ask-vw-head .ask-icon")) {
       event.preventDefault();
       session.ask.mode = "chat";
       renderLive();
       return true;
     }
-    if (t.closest(".rx-ask-send")) {
+    if (t.closest(".ask-send")) {
       event.preventDefault();
-      const ta = root.querySelector(".rx-ask-field textarea");
+      const ta = root.querySelector(".ask-field textarea");
       submitAskQuestion(ta?.value || "How does 0G Drive protect my files?");
       return true;
     }
-    if (t.closest(".rx-ask-close, .rx-ask-scrim")) {
+    if (t.closest(".ask-close-btn, .ask-scrim")) {
       event.preventDefault();
       session.ask.open = false;
       renderLive({ focus: ASK_OPENER });
       return true;
     }
-    if (t.closest(".rx-ask") || t.closest('.sidebar .nav-item[data-go="c-ask"]')) {
+    if (t.closest(".ask-btn") || t.closest('.sidebar .nav-item[data-go="ask"]')) {
       event.preventDefault();
       session.navOpen = false;
       if (session.ask.open) {
@@ -2066,19 +2284,19 @@
       renderLive(session.ask.open ? { focus: openAsk } : {});
       return true;
     }
-    const selectClose = t.closest(".rx-select-backdrop");
+    const selectClose = t.closest(".ui-select-backdrop");
     if (selectClose) {
       event.preventDefault();
-      const btn = selectClose.closest(".rx-select-wrap")?.querySelector(".rx-select");
+      const btn = selectClose.closest(".ui-select-wrap")?.querySelector(".ui-select");
       closeSelects();
       btn?.focus();
       return true;
     }
-    const selectBtn = t.closest(".rx-select");
+    const selectBtn = t.closest(".ui-select");
     if (selectBtn) {
       event.preventDefault();
-      const wrap = selectBtn.closest(".rx-select-wrap");
-      const menu = wrap?.querySelector(".rx-select-menu");
+      const wrap = selectBtn.closest(".ui-select-wrap");
+      const menu = wrap?.querySelector(".ui-select-menu");
       if (menu) {
         const open = menu.hidden;
         setSelectOpen(wrap, open);
@@ -2086,10 +2304,10 @@
       }
       return true;
     }
-    const selectOpt = t.closest('.rx-select-menu button[role="option"]');
+    const selectOpt = t.closest('.ui-select-menu button[role="option"]');
     if (selectOpt) {
       event.preventDefault();
-      chooseSelectOption(selectOpt.closest(".rx-select-wrap"), selectOpt);
+      chooseSelectOption(selectOpt.closest(".ui-select-wrap"), selectOpt);
       return true;
     }
     if (t.closest('[data-action="clear-type-filter"]')) {
@@ -2098,19 +2316,19 @@
       setTypeFilter([], { focusTrigger: true });
       return true;
     }
-    const typeClose = t.closest('.rx-type-backdrop, [data-action="close-type-menu"]');
+    const typeClose = t.closest('.type-filter-backdrop, [data-action="close-type-menu"]');
     if (typeClose) {
       event.preventDefault();
-      const btn = typeClose.closest(".rx-type-wrap")?.querySelector(".rx-type-trigger");
+      const btn = typeClose.closest(".type-filter-wrap")?.querySelector(".type-filter-trigger");
       closeTypeMenus();
       btn?.focus();
       return true;
     }
-    const typeTrigger = t.closest(".rx-type-trigger");
+    const typeTrigger = t.closest(".type-filter-trigger");
     if (typeTrigger) {
       event.preventDefault();
-      const wrap = typeTrigger.closest(".rx-type-wrap");
-      const menu = wrap?.querySelector(".rx-type-menu");
+      const wrap = typeTrigger.closest(".type-filter-wrap");
+      const menu = wrap?.querySelector(".type-filter-menu");
       if (menu) {
         const open = menu.hidden;
         setTypeMenuOpen(wrap, open);
@@ -2118,10 +2336,10 @@
       }
       return true;
     }
-    const typeOpt = t.closest('.rx-type-menu button[role="option"]');
+    const typeOpt = t.closest('.type-filter-menu button[role="option"]');
     if (typeOpt) {
       event.preventDefault();
-      chooseTypeOption(typeOpt.closest(".rx-type-wrap"), typeOpt);
+      chooseTypeOption(typeOpt.closest(".type-filter-wrap"), typeOpt);
       return true;
     }
     if (t.closest(".theme-switch, .wallet-menu-theme")) {
@@ -2129,20 +2347,20 @@
       applyTheme(W.dark() ? "light" : "dark");
       return true;
     }
-    const shareDaysBtn = t.closest(".rx-share .rx-seg button[data-share-days]");
+    const shareDaysBtn = t.closest(".share-view .segmented button[data-share-days]");
     if (shareDaysBtn && session.modal?.type === "share") {
       event.preventDefault();
       session.modal.days = Number(shareDaysBtn.dataset.shareDays);
       renderLive();
       return true;
     }
-    const segBtn = t.closest('.rx-seg button[role="radio"]');
+    const segBtn = t.closest('.segmented button[role="radio"]');
     if (segBtn) {
       if (segBtn.closest("#appearance")) {
         applyTheme(segBtn.textContent.trim().toLowerCase() === "light" ? "light" : "dark");
         return true;
       }
-      const group = segBtn.closest(".rx-seg");
+      const group = segBtn.closest(".segmented");
       for (const option of group.querySelectorAll('button[role="radio"]')) {
         const selected = option === segBtn;
         option.setAttribute("aria-checked", String(selected));
@@ -2150,7 +2368,7 @@
       }
       return true;
     }
-    const tagOpt = t.closest(".rx-tag-opt");
+    const tagOpt = t.closest(".tag-opt");
     if (tagOpt && tagState) {
       event.preventDefault();
       activateTagOption(Number(tagOpt.dataset.i));
@@ -2242,7 +2460,7 @@
       openLiveModal({ type: "empty-trash" });
       return true;
     }
-    if (t.closest('[data-action="clear-search"]') || t.closest(".rx-search-close")) {
+    if (t.closest('[data-action="clear-search"]') || t.closest(".search-close-btn")) {
       event.preventDefault();
       session.searchQuery = "";
       session.searchOpen = false;
@@ -2253,7 +2471,7 @@
       renderLive();
       return true;
     }
-    if (t.closest(".rx-search-open")) {
+    if (t.closest(".search-open-btn")) {
       event.preventDefault();
       session.searchOpen = true;
       session.menu = null;
@@ -2268,25 +2486,25 @@
       renderLive();
       return true;
     }
-    if (t.closest(".rx-drawer-toggle") && session.drawer) {
+    if (t.closest(".upload-drawer-toggle") && session.drawer) {
       event.preventDefault();
       session.drawer.open = !session.drawer.open;
+      uploadTray.keepOpen();
       renderLive();
       return true;
     }
-    if (t.closest('.rx-drawer [aria-label="Clear upload list"]')) {
+    if (t.closest('.upload-drawer [aria-label="Clear upload list"]')) {
       event.preventDefault();
-      session.drawer = null;
-      renderLive();
+      uploadTray.close();
       return true;
     }
-    if (t.closest(".rx-toasts .toast-close")) {
+    if (t.closest(".toast-stack .toast-close")) {
       event.preventDefault();
       setToast(null);
       renderLive();
       return true;
     }
-    const toastBtn = t.closest(".rx-toasts .toast-btn");
+    const toastBtn = t.closest(".toast-stack .toast-btn");
     if (toastBtn) {
       event.preventDefault();
       const label = toastBtn.textContent.trim();
@@ -2313,13 +2531,13 @@
       renderLive();
       return true;
     }
-    if (t.closest(".nav-backdrop") || t.closest('.rx-nav-head [aria-label="Close navigation"]')) {
+    if (t.closest(".nav-backdrop") || t.closest('.nav-head [aria-label="Close navigation"]')) {
       event.preventDefault();
       session.navOpen = false;
       renderLive({ focus: ".nav-toggle" });
       return true;
     }
-    const menuItem = t.closest('.rx-menu button[role="menuitem"]');
+    const menuItem = t.closest('.action-menu button[role="menuitem"]');
     if (menuItem) {
       event.preventDefault();
       const holder = menuItem.closest("[data-file-id], [data-folder-path]");
@@ -2327,7 +2545,7 @@
       handleLiveRowCommand(menuItem.textContent.trim(), { kind, fileId: holder?.dataset.fileId, folderPath: holder?.dataset.folderPath });
       return true;
     }
-    const moreBtn = t.closest(".rx-anchor > .rx-more");
+    const moreBtn = t.closest(".menu-anchor > .more-btn");
     if (moreBtn) {
       event.preventDefault();
       const holder = moreBtn.closest("[data-file-id], [data-folder-path]");
@@ -2340,13 +2558,13 @@
         return true;
       }
     }
-    if (session.menu && !t.closest(".rx-menu")) {
+    if (session.menu && !t.closest(".action-menu")) {
       event.preventDefault();
       session.menu = null;
       renderLive();
       return true;
     }
-    const rowIconBtn = t.closest(".rx-row-icons .rx-tip");
+    const rowIconBtn = t.closest(".row-act-icons .tooltip-trigger");
     if (rowIconBtn) {
       event.preventDefault();
       const holder = rowIconBtn.closest("[data-file-id], [data-folder-path]");
@@ -2354,13 +2572,37 @@
       handleLiveRowCommand(rowIconBtn.getAttribute("aria-label") || "", { kind, fileId: holder?.dataset.fileId, folderPath: holder?.dataset.folderPath });
       return true;
     }
-    const selectableHolder = t.closest(".rx-files tr[data-file-id], .rx-files .tile[data-file-id]");
+    const selectableHolder = t.closest(".files-pane tr[data-file-id], .files-pane .tile[data-file-id]");
     const inExcludedAction = Boolean(t.closest(SELECTION_ACTION_EXCLUDE));
-    const checkInput = t.closest('.rx-check input[type="checkbox"]') || t.closest("label.rx-check")?.querySelector('input[type="checkbox"]');
-    if (selectableHolder && !inExcludedAction && (event.shiftKey || event.ctrlKey || event.metaKey || checkInput?.dataset.action === "toggle-sel" || checkInput)) {
+    const checkInput = t.closest('.item-check input[type="checkbox"]') || t.closest("label.item-check")?.querySelector('input[type="checkbox"]');
+    if (selectableHolder && !inExcludedAction && (checkInput || t.closest("label.item-check"))) {
       event.preventDefault();
       event.stopPropagation();
-      applyFileSelection(selectableHolder, event);
+      applyFileSelection(selectableHolder, event, { replace: false });
+      return true;
+    }
+    if (selectableHolder && !inExcludedAction) {
+      if (event.shiftKey || event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        applyFileSelection(selectableHolder, event, { replace: false });
+        return true;
+      }
+      const previewBtn = t.closest(".fname-btn, .tile-media");
+      if (isKeyboardActivation(event, previewBtn) || isTouchPointer(event)) {
+        event.preventDefault();
+        if (session.view !== "trash") openLiveModal({ type: "preview", id: selectableHolder.dataset.fileId });
+        return true;
+      }
+      if (event.detail === 2) {
+        event.preventDefault();
+        armSuppressDblclick();
+        if (session.view !== "trash") openLiveModal({ type: "preview", id: selectableHolder.dataset.fileId });
+        return true;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      applyFileSelection(selectableHolder, event, { replace: true });
       return true;
     }
     if (checkInput) {
@@ -2390,8 +2632,8 @@
         return true;
       }
     }
-    if (t.closest("label.rx-check")) return true;
-    const selbarBtn = t.closest(".rx-selbar button");
+    if (t.closest("label.item-check")) return true;
+    const selbarBtn = t.closest(".selection-bar button");
     if (selbarBtn) {
       event.preventDefault();
       const label = selbarBtn.getAttribute("aria-label") || "";
@@ -2404,7 +2646,7 @@
       else if (label === "Delete forever") openLiveModal({ type: "delete", ids });
       return true;
     }
-    if (t.closest(".rx-upload")) {
+    if (t.closest(".upload-target")) {
       event.preventDefault();
       triggerSimulatedUpload();
       return true;
@@ -2422,17 +2664,25 @@
       renderLive();
       return true;
     }
-    const previewBtn = t.closest(".fname-btn, .tile-media");
-    if (previewBtn) {
+    const navFolderEl = t.closest('.tree-label[data-folder-path], .crumb[data-folder-path], .crumb-menu [role="menuitem"][data-folder-path], .link.in-text[data-folder-path]');
+    if (navFolderEl) {
       event.preventDefault();
-      const holder = previewBtn.closest("[data-file-id]");
-      if (holder) openLiveModal({ type: "preview", id: holder.dataset.fileId });
+      openFolder(navFolderEl.dataset.folderPath);
       return true;
     }
-    const folderEl = t.closest("[data-folder-path]");
-    if (folderEl && (folderEl.matches(".folder-open, .tree-label, .crumb, .crumb-menu [role=\"menuitem\"], .link.in-text") || t.closest(".folder-open, .tree-label, .crumb"))) {
+    const folderHolder = t.closest(".files-pane tr.folder-row[data-folder-path], .files-pane .folder-tile[data-folder-path]");
+    if (folderHolder && !inExcludedAction) {
       event.preventDefault();
-      openFolder(folderEl.dataset.folderPath);
+      const openBtn = t.closest(".folder-open");
+      if (isKeyboardActivation(event, openBtn) || isTouchPointer(event)) {
+        openFolder(folderHolder.dataset.folderPath);
+        return true;
+      }
+      if (event.detail === 2) {
+        armSuppressDblclick();
+        openFolder(folderHolder.dataset.folderPath);
+        return true;
+      }
       return true;
     }
     const navBtn = t.closest(".sidebar .nav-item");
@@ -2446,11 +2696,11 @@
       clearSelection();
       session.searchQuery = "";
       session.searchOpen = false;
-      if (go === "c-list") { session.view = "drive"; session.folder = ""; }
-      else if (go === "c-tags") session.view = "tags";
-      else if (go === "c-trash") session.view = "trash";
-      else if (go === "c-activity") session.view = "activity";
-      else if (go === "c-settings") session.view = "settings";
+      if (go === "list") { session.view = "drive"; session.folder = ""; }
+      else if (go === "tags") session.view = "tags";
+      else if (go === "trash") session.view = "trash";
+      else if (go === "activity") session.view = "activity";
+      else if (go === "settings") session.view = "settings";
       renderLive();
       return true;
     }
@@ -2458,7 +2708,7 @@
     if (target) {
       event.preventDefault();
       const go = target.dataset.go;
-      if (go === "c-add-funds") { openLiveModal({ type: "add-funds" }); return true; }
+      if (go === "add-funds") { openLiveModal({ type: "add-funds" }); return true; }
       clearToastTimer();
       session.active = false;
       navigate(go);
@@ -2482,39 +2732,39 @@
       if (group) group.hidden = expanded;
       return;
     }
-    const sortBtn = event.target.closest("th .rx-sort[data-sort]");
+    const sortBtn = event.target.closest("th .sort-btn[data-sort]");
     if (sortBtn) {
       event.preventDefault();
       sortTable(sortBtn);
       return;
     }
-    if (!event.target.closest(".rx-select-wrap")) closeSelects();
-    if (!event.target.closest(".rx-type-wrap")) closeTypeMenus();
-    if (event.target.closest(".rx-ask-close, .rx-ask-scrim")) {
+    if (!event.target.closest(".ui-select-wrap")) closeSelects();
+    if (!event.target.closest(".type-filter-wrap")) closeTypeMenus();
+    if (event.target.closest(".ask-close-btn, .ask-scrim")) {
       event.preventDefault();
       closeAsk();
       return;
     }
-    if (event.target.closest(".rx-ask")) {
+    if (event.target.closest(".ask-btn")) {
       event.preventDefault();
       if (ASK_STATES.has(current)) closeAsk();
-      else navigate("c-ask");
+      else navigate("ask");
       return;
     }
-    const selectClose = event.target.closest(".rx-select-backdrop");
+    const selectClose = event.target.closest(".ui-select-backdrop");
     if (selectClose) {
       event.preventDefault();
-      const wrap = selectClose.closest(".rx-select-wrap");
-      const btn = wrap?.querySelector(".rx-select");
+      const wrap = selectClose.closest(".ui-select-wrap");
+      const btn = wrap?.querySelector(".ui-select");
       closeSelects();
       btn?.focus();
       return;
     }
-    const selectBtn = event.target.closest(".rx-select");
+    const selectBtn = event.target.closest(".ui-select");
     if (selectBtn) {
       event.preventDefault();
-      const wrap = selectBtn.closest(".rx-select-wrap");
-      const menu = wrap?.querySelector(".rx-select-menu");
+      const wrap = selectBtn.closest(".ui-select-wrap");
+      const menu = wrap?.querySelector(".ui-select-menu");
       if (menu) {
         const open = menu.hidden;
         setSelectOpen(wrap, open);
@@ -2525,16 +2775,16 @@
       }
       return;
     }
-    const selectOpt = event.target.closest('.rx-select-menu button[role="option"]');
+    const selectOpt = event.target.closest('.ui-select-menu button[role="option"]');
     if (selectOpt) {
       event.preventDefault();
-      chooseSelectOption(selectOpt.closest(".rx-select-wrap"), selectOpt);
+      chooseSelectOption(selectOpt.closest(".ui-select-wrap"), selectOpt);
       return;
     }
-    const typeClose = event.target.closest('.rx-type-backdrop, [data-action="close-type-menu"]');
+    const typeClose = event.target.closest('.type-filter-backdrop, [data-action="close-type-menu"]');
     if (typeClose) {
       event.preventDefault();
-      const btn = typeClose.closest(".rx-type-wrap")?.querySelector(".rx-type-trigger");
+      const btn = typeClose.closest(".type-filter-wrap")?.querySelector(".type-filter-trigger");
       closeTypeMenus();
       btn?.focus();
       return;
@@ -2542,16 +2792,16 @@
     const typeClear = event.target.closest('[data-action="clear-type-filter"]');
     if (typeClear) {
       event.preventDefault();
-      const wrap = typeClear.closest(".rx-type-wrap");
-      const allBtn = wrap?.querySelector('.rx-type-menu button[data-type-value="all"]');
+      const wrap = typeClear.closest(".type-filter-wrap");
+      const allBtn = wrap?.querySelector('.type-filter-menu button[data-type-value="all"]');
       if (allBtn) chooseTypeOption(wrap, allBtn);
       return;
     }
-    const typeTrigger = event.target.closest(".rx-type-trigger");
+    const typeTrigger = event.target.closest(".type-filter-trigger");
     if (typeTrigger) {
       event.preventDefault();
-      const wrap = typeTrigger.closest(".rx-type-wrap");
-      const menu = wrap?.querySelector(".rx-type-menu");
+      const wrap = typeTrigger.closest(".type-filter-wrap");
+      const menu = wrap?.querySelector(".type-filter-menu");
       if (menu) {
         const open = menu.hidden;
         setTypeMenuOpen(wrap, open);
@@ -2559,14 +2809,14 @@
       }
       return;
     }
-    const typeOpt = event.target.closest('.rx-type-menu button[role="option"]');
+    const typeOpt = event.target.closest('.type-filter-menu button[role="option"]');
     if (typeOpt) {
       event.preventDefault();
-      chooseTypeOption(typeOpt.closest(".rx-type-wrap"), typeOpt);
+      chooseTypeOption(typeOpt.closest(".type-filter-wrap"), typeOpt);
       return;
     }
-    const openMenu = !root.querySelector(".spec-page") && root.querySelector(".rx-menu");
-    if (openMenu && !event.target.closest(".rx-menu")) {
+    const openMenu = !root.querySelector(".spec-page") && root.querySelector(".action-menu");
+    if (openMenu && !event.target.closest(".action-menu")) {
       event.preventDefault();
       closeMenu();
       return;
@@ -2585,13 +2835,13 @@
       applyTheme(W.dark() ? "light" : "dark");
       return;
     }
-    const segBtn = event.target.closest('.rx-seg button[role="radio"]');
+    const segBtn = event.target.closest('.segmented button[role="radio"]');
     if (segBtn) {
       if (segBtn.closest("#appearance")) {
         applyTheme(segBtn.textContent.trim().toLowerCase() === "light" ? "light" : "dark");
         return;
       }
-      const group = segBtn.closest(".rx-seg");
+      const group = segBtn.closest(".segmented");
       for (const option of group.querySelectorAll('button[role="radio"]')) {
         const selected = option === segBtn;
         option.setAttribute("aria-checked", String(selected));
@@ -2599,45 +2849,116 @@
       }
       return;
     }
-    const tagOpt = event.target.closest(".rx-tag-opt");
+    const tagOpt = event.target.closest(".tag-opt");
     if (tagOpt && tagState) {
       event.preventDefault();
       activateTagOption(Number(tagOpt.dataset.i));
       return;
     }
-    if (event.target.closest(".rx-tag-dialog .modal-actions .btn:not(.primary)[data-go]")) {
+    if (event.target.closest(".tag-dialog .modal-actions .btn:not(.primary)[data-go]")) {
       event.preventDefault();
       closeModal();
       return;
     }
-    const toastClose = event.target.closest(".rx-toasts:not(.rx-toasts-static) .toast-close");
+    const toastClose = event.target.closest(".toast-stack:not(.toast-stack-static) .toast-close");
     if (toastClose && !root.querySelector(".spec-page")) {
       event.preventDefault();
-      const dismissTarget = current === "c-copied" || current === "c-copied-wallet" ? "c-settings" : current === "c-share-copied" ? "c-first-list" : current?.startsWith("c-busy-bottom") ? "c-selection" : "c-list";
+      const dismissTarget = current === "copied" || current === "copied-wallet" ? "settings" : current === "share-copied" ? "first-list" : current?.startsWith("busy-bottom") ? "selection" : current?.startsWith("upload-message") ? (current.includes("closed") ? "uploading-closed" : "uploading") : "list";
       navigate(dismissTarget);
       return;
     }
-    const toastBtn = event.target.closest(".rx-toasts:not(.rx-toasts-static) .toast-btn");
+    const toastBtn = event.target.closest(".toast-stack:not(.toast-stack-static) .toast-btn");
     if (toastBtn && !toastBtn.dataset.go && !root.querySelector(".spec-page")) {
       event.preventDefault();
       const label = toastBtn.textContent.trim();
-      if (label === "Undo") navigate(current?.startsWith("c-busy-bottom") ? "c-selection" : "c-list");
-      else if (label === "Try again") navigate("c-download");
-      else if (label === "Details") navigate("c-activity");
+      if (label === "Undo") navigate(current?.startsWith("busy-bottom") ? "selection" : "list");
+      else if (label === "Try again") navigate("download");
+      else if (label === "Details") navigate("activity");
       return;
     }
-    const cancelUpload = event.target.closest(".rx-drawer-cancel[data-go]");
+    const cancelUpload = event.target.closest(".upload-drawer-cancel[data-go]");
     if (cancelUpload) {
       event.preventDefault();
-      const at = [...root.querySelectorAll(".rx-drawer-row")].indexOf(cancelUpload.closest(".rx-drawer-row"));
+      const at = [...root.querySelectorAll(".upload-drawer-row")].indexOf(cancelUpload.closest(".upload-drawer-row"));
       navigate(cancelUpload.dataset.go);
       focusAfterCancel(at);
+      return;
+    }
+    const inExcludedAction = Boolean(event.target.closest(SELECTION_ACTION_EXCLUDE));
+    const fileHolder = event.target.closest(".files-pane tr[data-file-id], .files-pane .tile[data-file-id]");
+    if (fileHolder && !inExcludedAction && !event.target.closest('.item-check, input[type="checkbox"]')) {
+      event.preventDefault();
+      const previewBtn = event.target.closest(".fname-btn, .tile-media");
+      if (isKeyboardActivation(event, previewBtn) || isTouchPointer(event)) {
+        if (!fileHolder.closest(".trash-view")) {
+          const go = fileHolder.querySelector(".fname-btn[data-go], .tile-media[data-go]")?.dataset.go;
+          if (go) navigate(go);
+        }
+        return;
+      }
+      if (event.detail === 2) {
+        armSuppressDblclick();
+        if (!fileHolder.closest(".trash-view")) {
+          const go = fileHolder.querySelector(".fname-btn[data-go], .tile-media[data-go]")?.dataset.go;
+          if (go) navigate(go);
+        }
+        return;
+      }
+      const checkGo = fileHolder.querySelector('.item-check input[data-go]')?.dataset.go;
+      if (checkGo) navigate(checkGo);
+      return;
+    }
+    const folderHolder = event.target.closest(".files-pane tr.folder-row[data-folder-path], .files-pane .folder-tile[data-folder-path]");
+    if (folderHolder && !inExcludedAction) {
+      event.preventDefault();
+      const openBtn = event.target.closest(".folder-open");
+      if (isKeyboardActivation(event, openBtn) || isTouchPointer(event)) {
+        const btn = folderHolder.querySelector(".folder-open[data-go]");
+        if (btn) navigate(btn.dataset.goPhone && widthOf(current) <= PHONE_WIDTH ? btn.dataset.goPhone : btn.dataset.go);
+        return;
+      }
+      if (event.detail === 2) {
+        armSuppressDblclick();
+        const btn = folderHolder.querySelector(".folder-open[data-go]");
+        if (btn) navigate(btn.dataset.goPhone && widthOf(current) <= PHONE_WIDTH ? btn.dataset.goPhone : btn.dataset.go);
+        return;
+      }
       return;
     }
     const target = event.target.closest("[data-go]");
     if (!target) return;
     event.preventDefault();
     navigate(target.dataset.goPhone && widthOf(current) <= PHONE_WIDTH ? target.dataset.goPhone : target.dataset.go);
+  });
+  root.addEventListener("dblclick", (event) => {
+    if (suppressNextDblclick) {
+      suppressNextDblclick = false;
+      return;
+    }
+    const t = event.target;
+    if (t.closest(SELECTION_ACTION_EXCLUDE) || t.closest('.item-check, input[type="checkbox"]')) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const fileHolder = t.closest(".files-pane tr[data-file-id], .files-pane .tile[data-file-id]");
+    if (fileHolder) {
+      event.preventDefault();
+      if (liveActive()) {
+        if (session.view !== "trash") openLiveModal({ type: "preview", id: fileHolder.dataset.fileId });
+      } else if (!fileHolder.closest(".trash-view")) {
+        const go = fileHolder.querySelector(".fname-btn[data-go], .tile-media[data-go]")?.dataset.go;
+        if (go) navigate(go);
+      }
+      return;
+    }
+    const folderHolder = t.closest(".files-pane tr.folder-row[data-folder-path], .files-pane .folder-tile[data-folder-path]");
+    if (folderHolder) {
+      event.preventDefault();
+      if (liveActive()) {
+        openFolder(folderHolder.dataset.folderPath);
+      } else {
+        const btn = folderHolder.querySelector(".folder-open[data-go]");
+        if (btn) navigate(btn.dataset.goPhone && widthOf(current) <= PHONE_WIDTH ? btn.dataset.goPhone : btn.dataset.go);
+      }
+    }
   });
   document.addEventListener("click", (event) => {
     if (event.composedPath().includes(root)) return;
@@ -2649,13 +2970,13 @@
       renderLive();
       return;
     }
-    if (!root.querySelector(".spec-page") && root.querySelector(".rx-menu")) closeMenu();
+    if (!root.querySelector(".spec-page") && root.querySelector(".action-menu")) closeMenu();
   });
   document.addEventListener("input", (event) => {
     if (behave("input", event)) return;
-    if (event.target.id === "rx-tag-q" && tagState) {
+    if (event.target.id === "tag-picker-q" && tagState) {
       tagState.query = event.target.value;
-      const model = W.rx.tagModel(tagState);
+      const model = W.ui.tagModel(tagState);
       if (!model.low) tagState.active = -1;
       else {
         const exactIdx = model.opts.findIndex((o) => !o.create && o.name.toLowerCase() === model.low);
@@ -2677,13 +2998,13 @@
         const p1 = root.querySelector("#pw-new")?.value || "";
         const p2 = root.querySelector("#pw-again")?.value || "";
         const btn = root.querySelector('[data-live-form="password"] button[type="submit"]');
-        const err = root.querySelector('[data-live-form="password"] .rx-error');
+        const err = root.querySelector('[data-live-form="password"] .inline-error');
         const problem = p2 && p1 !== p2 ? "Passwords do not match." : p1 && p1.length < 12 ? "Use at least 12 characters." : "";
         if (err) err.innerHTML = problem ? `<p class="error-text" role="alert">${W.icon("alert")}${problem}</p>` : "";
         if (btn) btn.disabled = p1.length < 12 || p1 !== p2;
         return;
       }
-      if (event.target.matches(".rx .header .searchbox input")) {
+      if (event.target.matches(".header .searchbox input")) {
         const pos = event.target.selectionStart;
         session.searchQuery = event.target.value;
         session.menu = null;
@@ -2697,7 +3018,7 @@
         }
         renderLive({
           focus: () => {
-            const inp = root.querySelector(".rx .header .searchbox input");
+            const inp = root.querySelector(".header .searchbox input");
             if (inp) {
               inp.focus({ preventScroll: true });
               if (pos !== null) inp.setSelectionRange(pos, pos);
@@ -2713,18 +3034,88 @@
     const create = scope.querySelector("[data-create]");
     event.target.removeAttribute("aria-invalid");
     event.target.removeAttribute("aria-describedby");
-    scope.querySelector(".rx-error").replaceChildren();
+    scope.querySelector(".inline-error").replaceChildren();
     create.disabled = event.target.value.trim() === "";
     create.dataset.go = creates;
   });
+  document.addEventListener("focusout", (event) => {
+    const tip = event.target?.closest?.(".tooltip-trigger.tip-dismissed");
+    if (tip) tip.classList.remove("tip-dismissed");
+  }, true);
+  document.addEventListener("mouseleave", (event) => {
+    const tip = event.target?.closest?.(".tooltip-trigger.tip-dismissed");
+    if (tip) tip.classList.remove("tip-dismissed");
+  }, true);
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      const focusedTip = document.activeElement?.closest?.(".tooltip-trigger");
+      const hoveredTip = root.querySelector(".tooltip-trigger:hover");
+      const shownTip = [focusedTip, hoveredTip].find((el) => el && !el.classList.contains("tip-dismissed") && (el.matches(":hover, :focus-visible, .show-tip")));
+      if (shownTip) {
+        shownTip.classList.add("tip-dismissed");
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     if (behave("keydown", event)) return;
     const activeEl = document.activeElement;
-    const typeWrap = activeEl?.closest?.(".rx-type-wrap") || root.querySelector('.rx-type-wrap:has(.rx-type-menu:not([hidden]))');
+    if (activeEl?.matches?.(".menu-anchor > .more-btn") && (event.key === "ArrowDown" || event.key === "ArrowUp") && !root.querySelector(".spec-page")) {
+      const edge = event.key === "ArrowUp" ? "last" : "first";
+      const focusEdge = () => {
+        const items = [...root.querySelectorAll('.action-menu [role="menuitem"]')].filter((item) => item.getClientRects().length > 0 && !item.disabled && item.getAttribute("aria-disabled") !== "true");
+        (edge === "last" ? items.at(-1) : items[0])?.focus();
+      };
+      if (liveActive()) {
+        const holder = activeEl.closest("[data-file-id], [data-folder-path]");
+        if (holder) {
+          event.preventDefault();
+          const kind = holder.dataset.folderPath !== undefined ? "folder" : (session.view === "trash" ? "trash" : "file");
+          const id = kind === "folder" ? holder.dataset.folderPath : holder.dataset.fileId;
+          session.menu = { kind, id };
+          renderLive({ focus: focusEdge });
+          return;
+        }
+      } else if (activeEl.dataset.go) {
+        event.preventDefault();
+        navigate(activeEl.dataset.go);
+        focusEdge();
+        return;
+      }
+    }
+    if (activeEl?.matches?.('.segmented button[role="radio"]')) {
+      const group = activeEl.closest(".segmented");
+      const radios = [...group.querySelectorAll('button[role="radio"]')].filter((el) => !el.disabled);
+      const index = radios.indexOf(activeEl);
+      let nextIndex = -1;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (index + 1) % radios.length;
+      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (index - 1 + radios.length) % radios.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = radios.length - 1;
+      if (nextIndex >= 0 && radios.length) {
+        event.preventDefault();
+        const nextBtn = radios[nextIndex];
+        for (const option of radios) {
+          const selected = option === nextBtn;
+          option.setAttribute("aria-checked", String(selected));
+          option.tabIndex = selected ? 0 : -1;
+        }
+        nextBtn.focus();
+        if (nextBtn.closest("#appearance")) {
+          applyTheme(nextBtn.textContent.trim().toLowerCase() === "light" ? "light" : "dark");
+          root.querySelector('#appearance .segmented button[role="radio"][aria-checked="true"]')?.focus();
+        } else if (liveActive() && nextBtn.matches(".share-view .segmented button[data-share-days]") && session.modal?.type === "share") {
+          session.modal.days = Number(nextBtn.dataset.shareDays);
+          renderLive({ focus: `.share-view .segmented button[data-share-days="${session.modal.days}"]` });
+        }
+        return;
+      }
+    }
+    const typeWrap = activeEl?.closest?.(".type-filter-wrap") || root.querySelector('.type-filter-wrap:has(.type-filter-menu:not([hidden]))');
     if (typeWrap && root.contains(typeWrap)) {
-      const btn = typeWrap.querySelector(".rx-type-trigger");
-      const menu = typeWrap.querySelector(".rx-type-menu");
-      const opts = [...typeWrap.querySelectorAll('.rx-type-menu button[role="option"]')];
+      const btn = typeWrap.querySelector(".type-filter-trigger");
+      const menu = typeWrap.querySelector(".type-filter-menu");
+      const opts = [...typeWrap.querySelectorAll('.type-filter-menu button[role="option"]')];
       const isOpen = Boolean(menu && !menu.hidden);
       if (event.key === "Escape" && isOpen) {
         event.preventDefault();
@@ -2734,7 +3125,7 @@
       }
       if (event.key === "Tab" && isOpen) {
         if (window.innerWidth <= 760) {
-          const footBtns = [...menu.querySelectorAll(".rx-type-foot button")];
+          const footBtns = [...menu.querySelectorAll(".type-filter-foot button")];
           const items = [...opts, ...footBtns].filter((el) => el.getClientRects().length);
           if (items.length) {
             const idx = items.indexOf(activeEl);
@@ -2771,7 +3162,7 @@
         selectTypedWrap = typeWrap;
         selectTypedAt = now;
         selectTyped += event.key.toLowerCase();
-        const textOf = (opt) => (opt.querySelector(".rx-select-opt")?.textContent || opt.textContent).trim().toLowerCase();
+        const textOf = (opt) => (opt.querySelector(".ui-select-opt")?.textContent || opt.textContent).trim().toLowerCase();
         const hit = opts.find((opt) => textOf(opt).startsWith(selectTyped)) || (selectTyped.length > 1 ? opts.find((opt) => textOf(opt).startsWith(event.key.toLowerCase())) : null);
         if (hit) {
           if (selectTyped.length > 1 && !textOf(hit).startsWith(selectTyped)) selectTyped = event.key.toLowerCase();
@@ -2780,11 +3171,11 @@
         return;
       }
     }
-    const selectWrap = activeEl?.closest?.(".rx-select-wrap");
+    const selectWrap = activeEl?.closest?.(".ui-select-wrap");
     if (selectWrap && root.contains(selectWrap)) {
-      const btn = selectWrap.querySelector(".rx-select");
-      const menu = selectWrap.querySelector(".rx-select-menu");
-      const opts = [...selectWrap.querySelectorAll('.rx-select-menu button[role="option"]')];
+      const btn = selectWrap.querySelector(".ui-select");
+      const menu = selectWrap.querySelector(".ui-select-menu");
+      const opts = [...selectWrap.querySelectorAll('.ui-select-menu button[role="option"]')];
       const isOpen = Boolean(menu && !menu.hidden);
       if (event.key === "Escape" && isOpen) {
         event.preventDefault();
@@ -2793,6 +3184,16 @@
         return;
       }
       if (event.key === "Tab" && isOpen) {
+        if (window.innerWidth <= 760) {
+          const items = opts.filter((el) => el.getClientRects().length);
+          if (items.length) {
+            const idx = items.indexOf(activeEl);
+            event.preventDefault();
+            const next = idx === -1 ? (event.shiftKey ? items.length - 1 : 0) : (idx + (event.shiftKey ? -1 : 1) + items.length) % items.length;
+            items[next]?.focus();
+            return;
+          }
+        }
         closeSelects();
       } else if (isOpen && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End")) {
         event.preventDefault();
@@ -2820,7 +3221,7 @@
         selectTypedWrap = selectWrap;
         selectTypedAt = now;
         selectTyped += event.key.toLowerCase();
-        const textOf = (opt) => (opt.querySelector(".rx-select-opt")?.textContent || opt.textContent).trim().toLowerCase();
+        const textOf = (opt) => (opt.querySelector(".ui-select-opt")?.textContent || opt.textContent).trim().toLowerCase();
         const hit = opts.find((opt) => textOf(opt).startsWith(selectTyped)) || (selectTyped.length > 1 ? opts.find((opt) => textOf(opt).startsWith(event.key.toLowerCase())) : null);
         if (hit) {
           if (selectTyped.length > 1 && !textOf(hit).startsWith(selectTyped)) selectTyped = event.key.toLowerCase();
@@ -2832,14 +3233,14 @@
     }
     if (W.focus.trap(root, event)) return;
     if (event.key === "Escape") {
-      const openType = root.querySelector('.rx-type-trigger[aria-expanded="true"]');
+      const openType = root.querySelector('.type-filter-trigger[aria-expanded="true"]');
       if (openType) {
         event.preventDefault();
         closeTypeMenus();
         openType.focus();
         return;
       }
-      const openSelect = root.querySelector('.rx-select[aria-expanded="true"]');
+      const openSelect = root.querySelector('.ui-select[aria-expanded="true"]');
       if (openSelect) {
         event.preventDefault();
         closeSelects();
@@ -2876,9 +3277,9 @@
         }
         return;
       }
-      if (current === "c-ask-source") {
+      if (current === "ask-source") {
         event.preventDefault();
-        navigate("c-ask");
+        navigate("ask");
         return;
       }
       if (ASK_STATES.has(current)) {
@@ -2887,23 +3288,27 @@
         return;
       }
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.matches(".rx-ask-field textarea")) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.matches(".ask-field textarea")) {
       event.preventDefault();
       if (liveActive()) {
         submitAskQuestion(event.target.value || "How does 0G Drive protect my files?");
         return;
       }
-      const form = event.target.closest(".rx-ask-composer");
+      const form = event.target.closest(".ask-composer");
       if (form?.dataset.askSubmit) navigate(form.dataset.askSubmit);
       return;
     }
-    if (event.target.id === "rx-tag-q" && tagState) {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (event.target.id === "tag-picker-q" && tagState) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End") {
         event.preventDefault();
         const count = tagState.opts.length;
         if (count) {
-          const step = event.key === "ArrowDown" ? 1 : -1;
-          tagState.active = tagState.active < 0 ? (step > 0 ? 0 : count - 1) : (tagState.active + step + count) % count;
+          if (event.key === "Home") tagState.active = 0;
+          else if (event.key === "End") tagState.active = count - 1;
+          else {
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            tagState.active = tagState.active < 0 ? (step > 0 ? 0 : count - 1) : (tagState.active + step + count) % count;
+          }
           renderTagPicker();
         }
         return;
@@ -2921,7 +3326,7 @@
       if (!create.disabled) navigate(create.dataset.go);
       return;
     }
-    if (event.key === "Escape" && !root.querySelector(".spec-page") && root.querySelector(".rx-menu")) {
+    if (event.key === "Escape" && !root.querySelector(".spec-page") && root.querySelector(".action-menu")) {
       event.preventDefault();
       closeMenu({ refocus: true });
       return;
@@ -2935,7 +3340,7 @@
       event.preventDefault();
       return;
     }
-    if (event.key === "Enter" && event.target.matches(".rx .header .searchbox input")) {
+    if (event.key === "Enter" && event.target.matches(".header .searchbox input")) {
       event.preventDefault();
       if (liveActive()) {
         session.searchQuery = event.target.value;
@@ -2946,11 +3351,11 @@
           session.typeMenuOpen = false;
         }
         session.view = nextView;
-        renderLive({ focus: ".rx .header .searchbox input" });
+        renderLive({ focus: ".header .searchbox input" });
         return;
       }
       const q = event.target.value.trim().toLowerCase();
-      navigate(q === "invoice" ? "c-search-empty" : current?.includes("grid") ? "c-search-grid" : "c-search");
+      navigate(q === "invoice" ? "search-empty" : current?.includes("grid") ? "search-grid" : "search");
     }
   });
   root.addEventListener("submit", (event) => {
@@ -2981,11 +3386,11 @@
         }
         return;
       }
-      if (event.target.matches(".rx-ask-composer")) {
+      if (event.target.matches(".ask-composer")) {
         submitAskQuestion(event.target.querySelector("textarea")?.value || "How does 0G Drive protect my files?");
         return;
       }
-      if (event.target.matches(".rx-ask-key-row")) {
+      if (event.target.matches(".ask-key-row")) {
         session.ask.hasKey = true;
         session.ask.mode = "empty";
         session.ask.turns = [];
@@ -3003,24 +3408,198 @@
     '<svg width="25" height="12" viewBox="0 0 25 12" aria-hidden="true"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="2" y="2" width="15" height="8" rx="1.8" fill="currentColor"/><path d="M23 4v4a2.2 2.2 0 0 0 0-4z" fill="currentColor" opacity=".5"/></svg>';
   const DEVICE_SIZE = { phone: [406, 860], tablet: [844, 1204] };
   const LIST_HINT = "Open My drive and click through: every view, menu and dialog works.";
+  const TO_UPSTREAM = {
+    "start": "start",
+    "start-phone": "start-phone",
+    "start-landscape": "start",
+    "wallet-picker": "wallet-picker",
+    "sign-in": "sign-in",
+    "sign-in-phone": "sign-in",
+    "sign-in-landscape": "sign-in",
+    "sign-in-code": "sign-in-code",
+    "sign-in-error": "sign-in-error",
+    "sign-in-error-phone": "sign-in-error",
+    "funds": "no-funds",
+    "funds-phone": "no-funds",
+    "funds-waiting": "funds-waiting",
+    "create": "create",
+    "creating": "creating",
+    "create-password": "create",
+    "key-file": "drive-ready",
+    "key-file-phone": "drive-ready",
+    "empty": "empty",
+    "drag": "empty",
+    "drag-phone": "empty",
+    "uploading": "uploading",
+    "uploading-phone": "uploading",
+    "uploading-closed": "uploading",
+    "uploading-closed-phone": "uploading",
+    "first-list": "first-list",
+    "names-taken": "duplicate",
+    "list": "list",
+    "list-medium": "list",
+    "list-narrow": "list",
+    "phone-list": "phone-list",
+    "phone-menu": "phone-menu",
+    "phone-folder": "phone-list",
+    "phone-folder-menu": "phone-menu",
+    "phone-row-menu": "phone-list",
+    "grid": "grid",
+    "grid-phone": "grid",
+    "grid-selected": "selection",
+    "selection": "selection",
+    "selection-narrow": "selection",
+    "busy-bottom": "selection",
+    "busy-bottom-medium": "selection",
+    "busy-bottom-phone": "selection",
+    "busy-bottom-open": "selection",
+    "busy-bottom-open-medium": "selection",
+    "busy-bottom-open-phone": "selection",
+    "preview": "preview",
+    "rename": "rename",
+    "rename-ok": "rename",
+    "renamed": "toast",
+    "rename-folder": "rename",
+    "move": "move",
+    "move-new": "move",
+    "move-new-taken": "move",
+    "move-added": "move",
+    "moved": "toast",
+    "moved-new": "toast",
+    "add-tag": "selection",
+    "tagged": "toast",
+    "share": "share",
+    "share-done": "share-link",
+    "share-copied": "toast",
+    "share-view": "share-view",
+    "share-view-phone": "share-view",
+    "share-loading": "share-view",
+    "share-view-long": "share-view",
+    "share-view-long-phone": "share-view",
+    "share-ended": "share-view",
+    "share-ended-phone": "share-view",
+    "share-old": "share-view",
+    "share-old-phone": "share-view",
+    "share-unread": "share-view",
+    "share-unread-phone": "share-view",
+    "trash": "trash",
+    "trash-phone": "trash",
+    "trash-grid": "trash",
+    "trash-grid-phone": "trash",
+    "trash-grid-menu": "trash",
+    "trash-selected": "trash-selected",
+    "trash-selected-phone": "trash-selected",
+    "trash-menu": "trash",
+    "trash-empty": "trash-empty",
+    "trash-drag": "trash",
+    "delete": "trash",
+    "empty-trash": "trash",
+    "restored": "toast",
+    "add-funds": "add-funds",
+    "stopped": "stopped",
+    "stopped-phone": "stopped",
+    "stopped-closed": "stopped",
+    "stopped-closed-phone": "stopped",
+    "stopped-budget": "stopped",
+    "low": "stopped",
+    "low-phone": "stopped",
+    "low-closed": "stopped",
+    "read-only": "read-only",
+    "read-only-phone": "read-only",
+    "read-only-closed": "read-only",
+    "read-only-closed-phone": "read-only",
+    "password": "password",
+    "lost": "lost-wallet",
+    "lost-phone": "lost-wallet",
+    "lost-open": "lost-wallet",
+    "lost-delete": "lost-wallet",
+    "check-failed": "check-failed",
+    "download": "toast",
+    "download-failed": "toast-error",
+    "toast": "toast",
+    "copied": "toast",
+    "copied-wallet": "toast",
+    "toast-kinds": "components",
+    "components": "components",
+  };
+  const TO_PRIMARY = {
+    start: "start",
+    "start-phone": "start-phone",
+    "wallet-picker": "wallet-picker",
+    "wallet-picker-first": "wallet-picker",
+    "lost-wallet": "lost",
+    "sign-in": "sign-in",
+    "sign-in-code": "sign-in-code",
+    "sign-in-error": "sign-in-error",
+    "no-funds": "funds",
+    "funds-waiting": "funds-waiting",
+    create: "create",
+    creating: "creating",
+    "drive-ready": "key-file",
+    empty: "empty",
+    uploading: "uploading",
+    duplicate: "names-taken",
+    "first-list": "first-list",
+    list: "list",
+    grid: "grid",
+    selection: "selection",
+    "phone-list": "phone-list",
+    "phone-menu": "phone-menu",
+    preview: "preview",
+    rename: "rename",
+    move: "move",
+    share: "share",
+    "share-link": "share-done",
+    "first-share": "share",
+    "first-share-link": "share-done",
+    "share-view": "share-view",
+    trash: "trash",
+    "trash-selected": "trash-selected",
+    "trash-empty": "trash-empty",
+    "add-funds": "add-funds",
+    stopped: "stopped",
+    "sections-folded": "settings",
+    password: "password",
+    "wallet-menu": "settings",
+    toast: "toast",
+    "toast-synced": "activity",
+    "toast-error": "download-failed",
+    "read-only": "read-only",
+    "check-failed": "check-failed",
+    components: "components",
+  };
+  const mapStateForLook = (currentState, nextLook) => {
+    if (nextLook === "upstream") {
+      if (TO_UPSTREAM[currentState]) return TO_UPSTREAM[currentState];
+      if (window.WebOriginal.screens[currentState]) return currentState;
+      if (currentState.startsWith("upload")) return "uploading";
+      if (currentState.startsWith("trash")) return "trash";
+      if (currentState.startsWith("settings")) return "sections-folded";
+      if (currentState.startsWith("share")) return "share-view";
+      if (currentState.startsWith("grid")) return "grid";
+      if (currentState.startsWith("phone")) return "phone-list";
+      if (currentState.startsWith("return")) return "sign-in";
+      return "list";
+    }
+    if (TO_PRIMARY[currentState]) return TO_PRIMARY[currentState];
+    return W.screens[currentState] ? currentState : "start";
+  };
 
   function reviewShell() {
     const params = new URLSearchParams(location.search);
-    const rxStates = new Set(window.RxCatalog.flatMap((row) => row.screens.map(([name]) => name)));
-    const rawState = params.get("state") && W.screens[params.get("state")] ? params.get("state") : "c-start";
-    const isReimagined = (name) => rxStates.has(name);
-    let currentLook = W.look === "upstream" ? "upstream" : "reimagined";
+    let currentLook = W.look === "upstream" ? "upstream" : "0g-ai";
+    const initialScreens = screensFor(currentLook);
+    const rawState = params.get("state") && initialScreens[params.get("state")] ? params.get("state") : "start";
     const inferViewport = (name) => {
-      const w = widthOf(name);
+      const w = widthOf(name, currentLook);
       if (w <= PHONE_WIDTH || name.endsWith("-phone")) return "phone";
       if (w === 800) return "tablet";
       return "desktop";
     };
     let explicitViewport = ["desktop", "tablet", "phone"].includes(params.get("viewport"));
     let viewport = explicitViewport ? params.get("viewport") : inferViewport(rawState);
-    let state = placements.get(rawState)?.variantOf || rawState;
-    if (currentLook === "reimagined" && !isReimagined(state)) state = "c-start";
-    if (currentLook === "upstream" && isReimagined(state)) state = "start";
+    let state = placementsFor(currentLook).get(rawState)?.variantOf || rawState;
+    if (!initialScreens[state]) state = "start";
     let theme = html.dataset.theme === "light" ? "light" : "dark";
     let currentIcon = params.get("icon") === "zero-gravity" ? "zero-gravity" : "into-the-cloud";
     const layoutValues = Object.fromEntries(Object.entries(window.WebLayouts).map(([key, { values, fallback }]) => [key, values.includes(params.get(key)) ? params.get(key) : fallback]));
@@ -3047,26 +3626,27 @@
     statusbar.innerHTML = `<span>9:41</span><div class="review-island"></div><div class="review-sysicons">${STATUS_ICONS}</div>`;
     const gesturebar = document.createElement("div");
     gesturebar.className = "review-gesturebar";
-    viewportBox.append(statusbar, gesturebar);
+    viewportBox.append(statusbar, frame, gesturebar);
     device.append(viewportBox);
+    stage.append(device);
 
     const syncUrl = () => {
       const next = new URLSearchParams();
-      next.set("look", currentLook === "upstream" ? "upstream" : "0g-ai");
+      next.set("look", currentLook);
       next.set("theme", theme);
-      if (currentLook === "reimagined") next.set("icon", currentIcon);
-      if (currentLook === "reimagined") setLayouts(next);
+      if (currentLook === "0g-ai") next.set("icon", currentIcon);
+      if (currentLook === "0g-ai") setLayouts(next);
       if (explicitViewport || viewport !== "desktop") next.set("viewport", viewport);
       next.set("state", state);
       history.replaceState(null, "", `?${next.toString()}`);
     };
     const frameSource = () => {
       const inner = new URLSearchParams();
-      inner.set("look", currentLook === "upstream" ? "upstream" : "0g-ai");
+      inner.set("look", currentLook);
       inner.set("theme", theme);
       inner.set("tint", "hint");
-      if (currentLook === "reimagined") inner.set("icon", currentIcon);
-      if (currentLook === "reimagined") setLayouts(inner);
+      if (currentLook === "0g-ai") inner.set("icon", currentIcon);
+      if (currentLook === "0g-ai") setLayouts(inner);
       if (viewport === "phone" || viewport === "tablet") inner.set("framed", "1");
       inner.set("state", state);
       return `${location.pathname}?capture&shell&${inner.toString()}`;
@@ -3090,14 +3670,7 @@
     const applyViewport = () => {
       const framed = viewport === "phone" || viewport === "tablet";
       stage.classList.toggle("is-framed", framed);
-      if (framed) {
-        device.className = `review-device ${viewport}`;
-        if (frame.parentElement !== viewportBox) viewportBox.insertBefore(frame, gesturebar);
-        if (device.parentElement !== stage) stage.append(device);
-      } else {
-        if (device.parentElement === stage) device.remove();
-        if (frame.parentElement !== stage) stage.append(frame);
-      }
+      device.className = framed ? `review-device ${viewport}` : "review-device";
       for (const element of controls.querySelectorAll(".review-viewport-switch button")) element.classList.toggle("on", element.dataset.viewport === viewport);
       fitDevice();
       syncFrameViewport();
@@ -3147,32 +3720,37 @@
     screenList.className = "review-list";
 
     const mark = () => {
-      const active = listedEntryOf(state);
+      const active = listedEntryOf(state, currentLook);
       for (const element of screenList.querySelectorAll("button")) element.classList.toggle("on", element.dataset.state === active);
       syncUrl();
+    };
+    let frameReady = false;
+    const loadFrame = () => {
+      frameReady = false;
+      frame.src = frameSource();
     };
     const choose = (next) => {
       state = next;
       if (onPhone) setNavOpen(false);
-      if (!onPhone && widthOf(next) <= PHONE_WIDTH && viewport !== "phone") {
+      if (!onPhone && widthOf(next, currentLook) <= PHONE_WIDTH && viewport !== "phone") {
         viewport = "phone";
         applyViewport();
       }
-      frame.src = frameSource();
+      loadFrame();
       mark();
     };
     const renderScreenList = () => {
       const savedScroll = screenList.scrollTop;
-      const catalog = currentLook === "reimagined" ? window.RxCatalog : window.WebCatalog;
+      const catalog = catalogFor(currentLook);
       const nodes = [];
-      if (currentLook === "reimagined") {
+      if (currentLook === "0g-ai") {
         const hint = document.createElement("p");
         hint.className = "review-hint";
         hint.textContent = LIST_HINT;
         nodes.push(hint);
       }
       for (const row of catalog) {
-        const listed = row.screens.filter(([value]) => isListed(value));
+        const listed = row.screens.filter(([value]) => isListed(value, currentLook));
         if (!listed.length) continue;
         nodes.push(...group(row.name, "review-states", listed.map(([value, title]) => button(title, false, () => choose(value), { state: value }))));
       }
@@ -3186,19 +3764,28 @@
     iconGroup.append(...group("Start screen upload icon", "review-switch review-icon-switch", [["into-the-cloud", "Into the cloud"], ["zero-gravity", "Zero gravity"]].map(([id, label]) => button(label, id === currentIcon, () => {
       currentIcon = id;
       for (const element of iconGroup.querySelectorAll("button")) element.classList.toggle("on", element.dataset.icon === currentIcon);
-      frame.src = frameSource();
+      if (frame.contentWindow && frameReady) {
+        frame.contentWindow.postMessage({ source: "0gdrive-web-review-icon", icon: currentIcon }, "*");
+      } else {
+        loadFrame();
+      }
       syncUrl();
     }, { icon: id }))));
 
     const switchLook = (id) => {
       if (id === currentLook) return;
+      const fromState = state;
       currentLook = id;
-      if (id === "reimagined" && !isReimagined(state)) state = "c-start";
-      if (id === "upstream" && isReimagined(state)) state = "start";
+      const targetState = mapStateForLook(fromState, id);
+      state = targetState;
       for (const element of controls.querySelectorAll(".review-look-switch button")) element.classList.toggle("on", element.dataset.look === currentLook);
-      iconGroup.classList.toggle("is-hidden", currentLook !== "reimagined");
+      iconGroup.classList.toggle("is-hidden", currentLook !== "0g-ai");
       renderScreenList();
-      frame.src = frameSource();
+      if (frame.contentWindow && frameReady) {
+        frame.contentWindow.postMessage({ source: "0gdrive-web-review-look", look: id, state: targetState }, "*");
+      } else {
+        loadFrame();
+      }
     };
     const switchViewport = (id) => {
       explicitViewport = true;
@@ -3215,24 +3802,25 @@
     };
     const switchTheme = (id) => {
       syncThemeShell(id);
-      if (currentLook !== "upstream" && frame.contentWindow && frame.contentDocument?.querySelector("#root > *")) {
+      if (frame.contentWindow && frameReady) {
         frame.contentWindow.postMessage({ source: "0gdrive-web-review-theme", theme }, "*");
       } else {
-        frame.src = frameSource();
+        loadFrame();
       }
     };
 
     controls.append(
-      ...group("Look", "review-switch review-look-switch", [["reimagined", "0G Drive refresh"], ["upstream", "Original"]].map(([id, label]) => button(label, id === currentLook, () => switchLook(id), { look: id }))),
+      ...group("Look", "review-switch review-look-switch", [["0g-ai", "0G Drive"], ["upstream", "Original"]].map(([id, label]) => button(label, id === currentLook, () => switchLook(id), { look: id }))),
       ...(onPhone ? [] : group("Viewport", "review-switch review-viewport-switch", [["desktop", "Desktop"], ["tablet", "Tablet"], ["phone", "Phone"]].map(([id, label]) => button(label, id === viewport, () => switchViewport(id), { viewport: id })))),
       ...group("Theme", "review-switch review-theme-switch", [["dark", "Dark"], ["light", "Light"]].map(([id, label]) => button(label, id === theme, () => switchTheme(id), { theme: id }))),
       iconGroup,
     );
-    iconGroup.classList.toggle("is-hidden", currentLook !== "reimagined");
+    iconGroup.classList.toggle("is-hidden", currentLook !== "0g-ai");
     panel.append(controls, screenList);
 
     window.addEventListener("message", (event) => {
       if (event.source === frame.contentWindow && event.data?.source === "0gdrive-web-review") {
+        frameReady = true;
         if (event.data.state !== undefined) {
           state = event.data.state;
           mark();
@@ -3241,7 +3829,10 @@
         viewportBox.classList.toggle("is-standalone", Boolean(event.data.standalone));
       }
     });
-    frame.addEventListener("load", syncFrameViewport);
+    frame.addEventListener("load", () => {
+      frameReady = true;
+      syncFrameViewport();
+    });
     window.addEventListener("resize", fitDevice);
     root.remove();
     document.body.append(panel, stage, navToggle);
@@ -3252,13 +3843,44 @@
     frame.src = frameSource();
   }
 
-  const missing = entries.filter(([state]) => !W.screens[state]).map(([state]) => state);
+  const missing = [
+    ...entriesFor("0g-ai").filter(([state]) => !W.screens[state]).map(([state]) => `0g-ai:${state}`),
+    ...entriesFor("upstream").filter(([state]) => !window.WebOriginal.screens[state]).map(([state]) => `upstream:${state}`),
+  ];
   if (missing.length) console.error(`web-frame.js: the catalog names screens that are not defined: ${missing.join(", ")}`);
 
   if (!capture) {
     reviewShell();
     return;
   }
+  const swapLookSheets = (nextLook, done) => {
+    const hrefs = window.WebLookSheets[nextLook] || window.WebLookSheets["0g-ai"];
+    const existing = [...document.querySelectorAll("link[data-look-sheet]")];
+    if (existing.length === hrefs.length && existing.every((el, idx) => el.dataset.lookSheet === nextLook && el.getAttribute("href") === hrefs[idx])) {
+      done();
+      return;
+    }
+    const anchor = existing.at(-1);
+    let remaining = hrefs.length;
+    const added = [];
+    const finish = () => {
+      if (--remaining > 0) return;
+      for (const old of existing) if (old.parentNode) old.remove();
+      done();
+    };
+    for (const href of hrefs) {
+      const next = document.createElement("link");
+      next.rel = "stylesheet";
+      next.dataset.lookSheet = nextLook;
+      next.href = href;
+      next.addEventListener("load", finish, { once: true });
+      next.addEventListener("error", finish, { once: true });
+      added.push(next);
+    }
+    if (anchor) anchor.after(...added);
+    else document.head.append(...added);
+  };
+  let savedLookSnapshots = {};
   if (inShell) {
     html.classList.toggle("is-device-frame", W.query.get("framed") === "1");
     window.addEventListener("message", (event) => {
@@ -3266,18 +3888,68 @@
       if (event.data?.source === "0gdrive-web-review-theme") {
         const nextTheme = event.data.theme === "light" ? "light" : "dark";
         if (html.dataset.theme === nextTheme) return;
-        const scrollY = window.scrollY;
+        const restoreView = W.view.keep(root);
         html.dataset.theme = nextTheme;
         html.style.colorScheme = nextTheme;
         if (liveActive()) renderLive();
         else if (current) show(current, currentArgs);
-        window.scrollTo(0, scrollY);
+        restoreView();
+      }
+      if (event.data?.source === "0gdrive-web-review-icon") {
+        const nextIcon = event.data.icon === "zero-gravity" ? "zero-gravity" : "into-the-cloud";
+        W.query.set("icon", nextIcon);
+        const restoreView = W.view.keep(root);
+        if (liveActive()) renderLive();
+        else if (current) show(current, currentArgs);
+        restoreView();
+      }
+      if (event.data?.source === "0gdrive-web-review-look") {
+        const nextLook = event.data.look === "upstream" ? "upstream" : "0g-ai";
+        const prevLook = W.look;
+        const requestedState = event.data.state;
+        if (nextLook === prevLook) return;
+        const prevScroll = W.view.keep(root);
+        const prevLive = liveActive();
+        savedLookSnapshots[prevLook] = {
+          state: current,
+          mappedTo: requestedState,
+          live: prevLive,
+          restore: prevScroll,
+        };
+        if (prevLive) {
+          session.active = false;
+          clearToastTimer();
+        }
+        swapLookSheets(nextLook, () => {
+          W.look = nextLook;
+          const snap = savedLookSnapshots[nextLook];
+          const restoreSame = Boolean(snap && snap.mappedTo === current && nextLook !== "upstream");
+          const nextScreens = screensFor(nextLook);
+          if (restoreSame && snap.live && session) {
+            session.active = true;
+            renderLive({ initial: true });
+            snap.restore();
+          } else if (nextLook !== "upstream" && LIVE_ENTRY_STATES.has(requestedState)) {
+            seedSessionFor(requestedState);
+            renderLive({ initial: true });
+            if (snap && snap.state === requestedState) snap.restore();
+            else prevScroll();
+          } else {
+            const target = requestedState && nextScreens[requestedState] ? requestedState : "start";
+            show(target);
+            if (snap && snap.state === target) snap.restore();
+            else prevScroll();
+          }
+          window.parent.postMessage({ source: "0gdrive-web-review", state: current, standalone: Boolean(root.querySelector(".standalone-view")) }, "*");
+          report(undefined);
+        });
       }
     });
   }
   const first = W.query.get("state");
-  const initialState = first && W.screens[first] ? first : "start";
-  if (liveEnabled && LIVE_ENTRY_STATES.has(initialState)) {
+  const initialScreens = screensFor(W.look);
+  const initialState = first && initialScreens[first] ? first : "start";
+  if (isLiveEnabled() && LIVE_ENTRY_STATES.has(initialState)) {
     seedSessionFor(initialState);
     renderLive({ initial: true });
   } else {

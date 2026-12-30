@@ -1,73 +1,60 @@
 (function () {
   const W = window.Web;
+  const UI = W.ui;
+  const back = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+
+  const page = (main, overlay = "") => `<div class="app standalone-view has-preview" data-surface>${UI.header({ search: false, drive: false })}<div class="sample-drive-shell">${UI.sampleDrive()}${main}</div>${overlay}</div>`;
 
   const welcome = () =>
-    `<section class="hero welcome" aria-labelledby="welcome-title">${W.heroIcon()}<h1 id="welcome-title">Your files, for your eyes only.</h1><p class="welcome-sub">Encrypted on your device before upload. Only you, and the people you share with, can open them. Not 0G, not the storage nodes.</p><button class="btn primary welcome-cta"${W.go("wallet-picker")}>Get started</button><p class="hero-hint">Connect to open your drive, or create one in a click.</p></section>`;
-  const lostWallet = (open) =>
-    `<div class="banner key lost-wallet">${open
-      ? `<div><strong>Open a drive with its recovery password.</strong> Read-only: browse, preview and download your files, and delete them to stop paying for them. No wallet needed, nothing sent on-chain.<p class="muted">First sign in to 0G Storage with the email your drive was set up with.</p>${emailForm()}<div class="banner-actions"><button class="btn" type="button"${W.go("start")}>Cancel</button></div></div>`
-      : `<div>Lost access to your wallet? <button class="link"${W.go("lost-wallet")}>Open your drive with its recovery password</button></div>`}</div>`;
-  const signedOut = (overlay = "", lostOpen = false) =>
-    W.app({
-      header: W.header({ wallet: false, connect: "wallet-picker" }),
-      banners: lostWallet(lostOpen),
-      sidebar: W.sidebar({ empty: "Connect your wallet to begin." }),
-      content: `${welcome()}${W.activity([])}`,
-      overlay,
-    });
+    `<main class="main start-stage"><section class="hero welcome start-card" aria-labelledby="welcome-title">${UI.heroIcon()}<h1 id="welcome-title">Your files, for your eyes only</h1><p class="welcome-sub">Encrypted on this device before upload. Only you and people with a share link can read them. Neither 0G nor its storage nodes can.</p><button class="btn primary welcome-cta"${W.go("wallet-picker")}>Get started</button><p class="card-foot"><button class="link"${W.go("lost")}>Lost access to your wallet?</button></p></section></main>`;
+  const start = () => page(welcome());
+  for (const name of ["start", "start-phone", "start-landscape"]) W.define(name, start);
 
-  const emailForm = (next) =>
-    `<div class="storage-signin"><form class="banner-actions"><input class="key-input" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" aria-label="Email address" value="${next ? "ana@example.com" : ""}"><button class="btn primary" type="submit"${next ? "" : " disabled"}${W.go(next)}>Email me a code</button></form></div>`;
-  const codeForm = ({ code = "", error, label = "Continue", next } = {}) =>
-    `<div class="storage-signin"><form class="banner-actions"><input class="key-input" inputmode="numeric" autocomplete="one-time-code" placeholder="code from the email" aria-label="Code from the email" value="${code}"><button class="btn primary" type="submit"${code ? "" : " disabled"}${W.go(next)}>${label}</button><button class="btn" type="button"${W.go("sign-in")}>Use another email</button></form>${error ? `<p class="error-text">${W.icon("alert")}${error}</p>` : '<p class="muted">We sent a code to ana@example.com.</p>'}</div>`;
-  const keyImport = () =>
-    `<details><summary class="muted">advanced: import a key file</summary><div class="banner-actions"><input class="key-input" placeholder="paste 0x… backup key"><button class="btn">Import</button></div></details>`;
-  const signInBanner = (form) =>
-    `<div class="banner key"><div><strong>Sign in to 0G Storage.</strong> Your drive’s files are kept by your account at 0G, which pays for the space they take. Enter your email: we’ll find your drive, or set up a new one.${form}${keyImport()}</div></div>`;
+  const field = ({ id, name, type = "text", placeholder = "", value = "", mode, error, prefix, visible = false, mono = false }) =>
+    `<div class="form-field"><label class="${visible ? "form-field-label" : "sr-only"}" for="${id}">${name}</label>${prefix ? `<div class="funds-amount"><span aria-hidden="true">${prefix}</span>` : ""}<input class="key-input item-text${mono ? " mono" : ""}" id="${id}" type="${type}"${mode ? ` inputmode="${mode}"` : ""} placeholder="${placeholder}" value="${value}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}>${prefix ? "</div>" : ""}</div>`;
+  const step = ({ title, reason, status = "", input = "", error, errorFor, main, foot = "", backTo, go, overlay = "", cardClass = "" }) => {
+    const head = `<h1 id="step-title">${title}</h1>${reason ? `<p class="field-reason">${reason}</p>` : ""}${status}`;
+    const action = `<div class="app-main">${main}</div>`;
+    const form = `<form><div class="form-field-row">${input}</div><div class="inline-error" aria-live="polite">${error ? `<p class="error-text" id="${errorFor}-error" role="alert">${W.icon("alert")}${error}</p>` : ""}</div>${action}</form>`;
+    const body = `${head}${input ? form : action}${foot ? `<p class="card-foot">${foot}</p>` : ""}`;
+    const goBack = backTo ? `<p class="step-back"><button class="link"${W.go(backTo)}>${back}Back</button></p>` : "";
+    return page(`<main class="main start-stage steps"><section class="step-card${cardClass ? ` ${cardClass}` : ""}" aria-labelledby="step-title"${go ? W.go(go) : ""}>${goBack}<div class="step-body">${body}</div></section></main>`, overlay);
+  };
 
-  const createIntro = `<strong>Create your drive.</strong> A key is generated in this browser; files are encrypted with it before ever leaving your device. Setup asks your wallet for 3 signatures (recovery and sharing, then linking your wallet to your drive). Your files are kept by your 0G Storage account (ana@example.com), which pays for the space they take.`;
-  const fundsBlock = (waiting) =>
-    `<div class="setup-funds"><p><strong>Your 0G Storage account has no funds yet.</strong> Add funds, then create your drive.</p>${W.accountFunds({ waiting })}</div>`;
-  const createBanner = ({ funds, waiting, busy } = {}) =>
-    `<div class="banner key"><div>${createIntro}${funds ? fundsBlock(waiting) : ""}<div class="banner-actions"><button class="btn primary"${funds || busy ? " disabled" : ""}${W.go(funds || busy ? null : "creating")}>${busy || "Create my drive"}</button><input class="key-input" placeholder="or import an existing 0x… key"><button class="btn">Import</button></div></div></div>`;
-
-  W.accountFunds = ({ waiting = false, amount = "10" } = {}) =>
-    `<div class="account-funds"><div class="funds-id"><span class="muted">Account id</span><code title="acct_01JF8M2Q7R5V9X3K">acct_01JF8M2Q7R5V9X3K</code><button class="btn" type="button" aria-label="Copy your 0G Storage account id">Copy</button></div>${waiting
-      ? `<div class="funds-wait" role="status"><strong>Waiting for your payment.</strong> Pay on Stripe’s page in the new tab. When you’re done there, come back here: the drive sees the payment by itself.<div class="banner-actions"><a class="btn" href="#" target="_blank" rel="noopener noreferrer">Open the payment page</a><button class="btn" type="button"${W.go("no-funds")}>Cancel</button></div></div>`
-      : `<form class="banner-actions funds-form"><label class="funds-amount"><span>$</span><input class="key-input" inputmode="decimal" aria-label="Amount in US dollars" value="${amount}" autocomplete="off"></label><button class="btn primary" type="submit"${W.go("funds-waiting")}>Add funds by card</button></form>`}<p class="muted small-print">Paid through 0G Pay by Stripe; the funds pay for your files’ space. On the testnet, 0G can also fund your account: send them its id.</p></div>`;
-
-  const connected = (banners, { sidebar = "Setting up your drive…", content } = {}) =>
-    W.app({
-      header: W.header(),
-      banners,
-      sidebar: W.sidebar({ empty: sidebar }),
-      content: content ?? `<section class="dropzone disabled"><label class="upload-label"><input type="file" multiple disabled><div class="dropzone-inner"><div class="dropzone-title"><span class="dz-pointer">Drop files here or click to upload</span><span class="dz-touch">Tap to upload files</span></div><div class="dropzone-sub">Per-file encryption · stored on 0G Storage</div></div></label></section><section class="files"><div class="files-head"><h2>My drive <span class="count">0</span></h2></div><p class="empty"></p></section>${W.activity([])}`,
-    });
-
-  W.define("start", () => signedOut());
-  W.define("start-phone", () => signedOut());
-  W.define("lost-wallet", () => signedOut("", true));
-  W.define("wallet-picker-first", () => W.screens["wallet-picker"]().replace(/<span class="wallet-last">[^<]*<\/span>/, ""));
-  W.define("wallet-picker", () =>
-    signedOut(W.modal(`<h2>Choose a wallet</h2><ul class="wallet-list">${[["MetaMask", "", true], ["Rabby"], ["WalletConnect", "Scan with your phone’s wallet"]].map(([name, hint, last]) => `<li><button class="wallet-option"${W.go("sign-in")}><img src="${W.walletIcon(name)}" alt=""><span class="wallet-name">${name}${hint ? `<span class="wallet-hint">${hint}</span>` : ""}</span>${last ? '<span class="wallet-last">Last used</span>' : ""}</button></li>`).join("")}</ul><p class="muted small-print">Your drive belongs to your account, not to the wallet app: the same account opens it in any of these.</p><div class="modal-actions"><button class="btn"${W.go("start")}>Cancel</button></div>`, "modal wallet-picker", "Choose a wallet")));
-
-  W.define("sign-in", () => connected(signInBanner(emailForm("sign-in-code"))));
-  W.define("sign-in-code", () => connected(signInBanner(codeForm({ code: "482913", next: "no-funds" }))));
-  W.define("sign-in-error", () => connected(signInBanner(codeForm({ code: "482931", error: "That code is wrong or has expired. Check it, or send a new one.", next: "sign-in-code" }))));
-  W.define("no-funds", () => connected(createBanner({ funds: true })));
-  W.define("funds-waiting", () => connected(createBanner({ funds: true, waiting: true })));
-  W.define("create", () => connected(createBanner()));
-  W.define("creating", () => W.app({
-    header: W.header(),
-    banners: createBanner({ busy: "Preparing…" }).replace('<div class="banner key">', '<div class="banner key" data-go="drive-ready">'),
-    sidebar: W.sidebar({ empty: "Setting up your drive…" }),
-    content: W.activity([]),
-    progress: true,
+  const WALLETS = [["MetaMask"], ["Rabby"], ["Phantom"], ["WalletConnect", "Scan with a phone wallet"]];
+  W.define("wallet-picker", () => step({
+    backTo: "start",
+    cardClass: "wallet-picker",
+    title: "Choose a wallet",
+    main: `<ul class="wallet-list">${WALLETS.map(([name, hint, last]) => `<li><button type="button" class="wallet-option"${W.go("sign-in")}><img class="wallet-field-icon" src="${W.walletIcon(name)}" alt="" width="32" height="32"><span class="wallet-name">${name}${hint ? `<span class="wallet-hint">${hint}</span>` : ""}</span>${last ? '<span class="wallet-last">Last used</span>' : ""}</button></li>`).join("")}</ul><p class="muted small-print">Any of these apps can open your drive using the same wallet address.</p>`,
   }));
-  W.define("drive-ready", () => W.drivePage({
-    banners: `<div class="banner key"><strong>Your drive is ready.</strong> It opens on another device only with its recovery password or its key file: export the key file and keep it somewhere safe.<div class="banner-actions"><button class="btn primary"${W.go("empty")}>Export key file</button><button class="btn"${W.go("empty")}>Later</button></div></div>`,
-    files: { empty: true },
-    activity: [["10:02:40 AM", "Drive created: recovery and share key (3 signatures)."]],
-  }));
-  W.define("check-failed", () => connected(`<div class="banner key"><div><strong>Couldn't check for an existing drive.</strong> 0G Storage didn’t answer (the request timed out). Retry before creating a new drive — a new drive would not open an existing one.<div class="banner-actions"><button class="btn primary"${W.go("create")}>Retry</button></div></div></div>`));
+
+  const signIn = () => step({ backTo: "start", title: "Sign in to 0G Storage", reason: "Your 0G Storage account stores your files and covers storage costs.", input: field({ id: "email", name: "Email address", type: "email", placeholder: "you@example.com", value: "ana@example.com" }), main: `<button class="btn primary" type="submit"${W.go("sign-in-code")}>Send code</button>` });
+  for (const name of ["sign-in", "sign-in-phone", "sign-in-landscape"]) W.define(name, signIn);
+  const code = (error) => () => step({ backTo: "sign-in", title: "Enter the code", reason: "We sent a code to ana@example.com.", input: `<div class="form-field"><label class="sr-only" for="code">Verification code</label>${UI.codeEntry({ id: "code", value: error ? "482931" : "482913", errorId: error ? "code-error" : "" })}</div>`, error: error ? "That code is wrong or has expired. Check it, or send a new code." : "", errorFor: "code", main: `<button class="btn primary" type="submit"${W.go(error ? "sign-in-code" : "funds")}>Continue</button>`, foot: '<button class="link">Send a new code</button>' });
+  W.define("sign-in-code", code(false));
+  for (const name of ["sign-in-error", "sign-in-error-phone"]) W.define(name, code(true));
+
+  const funds = () => step({ title: "Add funds", reason: "Add funds to your account before creating a drive.", status: `<div class="funds-balance" role="status"><span class="muted">Balance</span><span><strong>$4.82</strong> <span class="muted">· about 3 weeks left at current usage</span></span></div>`, input: field({ id: "amount", name: "Amount in US dollars", mode: "decimal", placeholder: "10", value: "10", prefix: "$" }), main: `<button class="btn primary" type="submit"${W.go("funds-waiting")}>Pay by card</button>`, foot: `<span><button class="link in-text">Copy Account ID</button> to request testnet funds from 0G.</span><button class="link"${W.go("wallet-picker")}>Switch wallet</button>` });
+  for (const name of ["funds", "funds-phone"]) W.define(name, funds);
+  W.define("funds-waiting", () => step({ backTo: "funds", title: "Waiting for your payment", reason: "Complete payment in the Stripe tab. This page updates automatically when payment completes.", main: '<a class="btn primary" href="#" target="_blank" rel="noopener noreferrer">Open payment page</a>', go: "create" }));
+  W.define("create", () => step({ title: "Create your drive", reason: "Approve 3 signatures in your wallet: two for recovery and one to link your drive.", main: `<button class="btn primary"${W.go("creating")}>Create my drive</button>`, foot: `<button class="link">Import a key file</button><button class="link"${W.go("wallet-picker")}>Switch wallet</button>` }));
+  W.define("creating", () => step({ title: "Approve in your wallet", reason: "Approve each of the 3 signature requests in your wallet.", main: '<button class="btn primary" disabled>Preparing…</button>', go: "empty" }));
+
+  W.define("create-password", () => step({ title: "Set up with a recovery password", reason: "Your wallet signs differently each time, so it cannot unlock this drive on other devices. Protect your drive with a recovery password and 1 wallet signature instead. This password cannot be reset.", input: field({ id: "new-password", name: "Recovery password (at least 12 characters)", type: "password", visible: true }) + field({ id: "again", name: "Confirm password", type: "password", visible: true }), main: `<button class="btn primary" type="submit"${W.go("key-file")}>Create my drive</button>`, foot: `<button class="link"${W.go("wallet-picker")}>Switch wallet</button>` }));
+  const keyFile = () => step({ title: "Your drive is ready", reason: "To open this drive on another device, you need your recovery password or key file. Anyone with the key file can read all your files, so store it offline.", main: `<button class="btn primary"${W.go("empty")}>Export key file</button>`, foot: `<button class="link"${W.go("empty")}>Later</button>` });
+  for (const name of ["key-file", "key-file-phone"]) W.define(name, keyFile);
+
+  W.define("return-looking", () => step({ title: "Looking for your drive", reason: "", main: '<button class="btn primary" disabled>Looking…</button>', foot: `<button class="link"${W.go("wallet-picker")}>Switch wallet</button>`, go: "return" }));
+  W.define("return", () => step({ title: "Open your drive", reason: "This wallet already has a drive on 0G. Sign once in your wallet to open it on this device.", main: `<button class="btn primary"${W.go("return-signing")}>Open my drive</button>`, foot: `<button class="link"${W.go("return-password")}>Use password instead</button><button class="link">Import a key file</button><button class="link"${W.go("wallet-picker")}>Switch wallet</button>` }));
+  W.define("return-password", () => step({ backTo: "return", title: "Enter your recovery password", reason: "", input: field({ id: "restore-password", name: "Recovery password", type: "password", placeholder: "Recovery password" }), main: `<button class="btn primary" type="submit"${W.go("list")}>Open my drive</button>`, foot: '<button class="link">Import a key file</button>' }));
+  W.define("return-other", () => step({ title: "This account belongs to another wallet", reason: "Connect that wallet instead, or sign in with a different email to create a new drive.", input: field({ id: "other-email", name: "Email address", type: "email", placeholder: "you@example.com" }), main: '<button class="btn primary" type="submit" disabled>Send code</button>', foot: `<button class="link"${W.go("wallet-picker")}>Connect the other wallet</button>` }));
+  W.define("return-signing", () => step({ title: "Approve in your wallet", reason: "", main: '<button class="btn primary" disabled>Opening…</button>', go: "list" }));
+  W.define("check-failed", () => step({ title: "Could not reach 0G Storage", reason: "", main: `<button class="btn primary"${W.go("check-failed")}>Try again</button>`, foot: `<button class="link"${W.go("wallet-picker")}>Switch wallet</button>` }));
+
+  const lost = () => step({ backTo: "start", title: "Open your drive without a wallet", reason: "Your drive opens with read and delete access. You can browse, download, share, and delete files, but not upload or edit them. Sign in with the email used to set up this drive.", input: field({ id: "lost-email", name: "Email address", type: "email", placeholder: "you@example.com" }), main: '<button class="btn primary" type="submit" disabled>Send code</button>' });
+  for (const name of ["lost", "lost-phone"]) W.define(name, lost);
+  const lostOpen = (overlay = "") => step({ backTo: "lost", title: "Enter your wallet address and recovery password", reason: "", input: field({ id: "lost-address", name: "Wallet address", placeholder: "0x…", visible: true, mono: true }) + field({ id: "lost-password", name: "Recovery password", type: "password", visible: true }), main: `<button class="btn primary" type="submit"${W.go("read-only")}>Open drive</button>`, foot: `No recovery password? Your account keeps paying for storage until you <button class="link in-text"${W.go("lost-delete")}>delete all files in this account</button>.`, overlay });
+  W.define("lost-open", () => lostOpen());
+  W.define("lost-delete", () => lostOpen(`<div class="modal-backdrop"><form class="modal ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="wipe-title" aria-describedby="wipe-text"><h2 id="wipe-title">Delete everything in your account?</h2><p class="ask-message" id="wipe-text">This permanently deletes all 14 files in your 0G Storage account (61.4 MB), including all folders, Trash, and the drive itself. Storage charges will stop. No one, including 0G, can recover them.</p><div class="form-field"><label class="form-field-label" for="wipe">Type DELETE to confirm</label><input class="key-input item-text" id="wipe" placeholder="DELETE"></div><div class="modal-actions"><button class="btn" type="button"${W.go("lost-open")}>Cancel</button><button class="btn danger-solid" type="submit" disabled>Delete everything</button></div></form></div>`));
 })();

@@ -12,7 +12,33 @@
     const value = query.get(key);
     if (values.includes(value) && value !== fallback) html.dataset[key] = value;
   }
-  document.getElementById("look").href = `styles/style-${look}.css`;
+  const LOOK_SHEETS = {
+    "0g-ai": [
+      "styles/tokens.css",
+      "styles/base.css",
+      "styles/layout.css",
+      "styles/controls.css",
+      "styles/views.css",
+      "styles/overlays.css",
+    ],
+    upstream: [
+      "original/style-upstream.css",
+      "original/original-spec.css",
+    ],
+  };
+  if (look === "upstream") {
+    const existing = [...document.querySelectorAll('link[data-look-sheet="0g-ai"]')];
+    const anchor = existing[0];
+    for (const href of LOOK_SHEETS.upstream) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.dataset.lookSheet = "upstream";
+      link.href = href;
+      if (anchor) anchor.before(link);
+      else document.head.append(link);
+    }
+    for (const old of existing) old.remove();
+  }
   const TINTS = { none: "0", hint: "", strong: "1" };
   const applyTint = (name) => {
     if (TINTS[name]) html.style.setProperty("--tint", TINTS[name]);
@@ -23,6 +49,7 @@
     if (event.data?.source === "0gdrive-canvas" && event.data.type === "tint") applyTint(event.data.tint);
   });
   window.WebLook = look;
+  window.WebLookSheets = LOOK_SHEETS;
   window.WebLayouts = LAYOUTS;
   window.WebTint = query.get("tint") in TINTS ? query.get("tint") : "hint";
 })();

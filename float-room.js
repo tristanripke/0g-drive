@@ -1,11 +1,20 @@
 (function () {
   if (typeof ResizeObserver === "undefined" || typeof MutationObserver === "undefined") return;
 
-  const FLOATING = ".rx-selbar, .rx-drawer, .rx-fab, .rx-toasts";
-  const floats = (element) => element.getClientRects().length > 0 && element.getBoundingClientRect().height > 0 && getComputedStyle(element).visibility !== "hidden" && getComputedStyle(element).position === "fixed";
+  const FLOATING = ".dock-parts > *, .drive-fab";
+  const floats = (element) => element.offsetHeight > 0 && getComputedStyle(element).visibility !== "hidden" && (element.offsetParent?.matches(".bottom-dock") || getComputedStyle(element).position === "fixed");
+  const topOf = (element) => (element.offsetParent?.matches(".bottom-dock") ? element.offsetParent.getBoundingClientRect().top + element.offsetTop : element.getBoundingClientRect().top);
   const inFlow = (element) => element.getClientRects().length > 0 && !/absolute|fixed/.test(getComputedStyle(element).position);
   const resizes = new ResizeObserver(() => schedule());
   let pending = false;
+  let watchingScroll = false;
+
+  function setScrollWatch(on) {
+    if (on === watchingScroll) return;
+    watchingScroll = on;
+    if (on) window.addEventListener("scroll", schedule, { capture: true, passive: true });
+    else window.removeEventListener("scroll", schedule, true);
+  }
 
   function naturalEnd(pane) {
     const flow = [...pane.children].filter(inFlow);
@@ -29,11 +38,12 @@
     for (const part of parts) resizes.observe(part);
     const { visible, bottom, content } = naturalEnd(pane);
     const kept = "floatRoom" in pane.dataset ? Math.max(0, Math.floor(visible - bottom)) : 0;
-    if (!parts.length) return { end: kept, cover: 0 };
-    const top = Math.min(...parts.map((part) => part.getBoundingClientRect().top));
+    if (!parts.length) return { end: kept, base: 0, cover: 0 };
+    const top = Math.min(...parts.map(topOf));
     const clearance = Number.parseFloat(getComputedStyle(pane).getPropertyValue("--scroll-end-room")) || 0;
     const cover = Math.max(0, Math.ceil(visible - top + clearance));
-    return { end: Math.max(kept, content <= top ? Math.min(cover, Math.floor(visible - content)) : cover), cover };
+    const base = content <= top ? Math.min(cover, Math.floor(visible - content)) : cover;
+    return { end: Math.max(kept, base), base, cover };
   }
 
   function hold(element, name, flag, room) {
@@ -51,26 +61,30 @@
   function measure() {
     pending = false;
     let pageCover = 0;
-    for (const app of document.querySelectorAll(".rx")) {
-      const pane = app.querySelector(".rx-pane");
+    let needsScroll = false;
+    for (const app of document.querySelectorAll(".app")) {
+      const pane = app.querySelector(".workspace-pane");
       if (!pane) continue;
       resizes.observe(pane);
-      const { end, cover } = roomFor(app, pane);
+      const { end, base, cover } = roomFor(app, pane);
       hold(pane, "--float-room", "floatRoom", end);
       hold(pane, "--float-cover", "floatCover", cover);
+      if (end > base) needsScroll = true;
       if (!scrollsInside(pane)) pageCover = Math.max(pageCover, cover);
     }
     hold(document.documentElement, "--float-cover", "floatCover", pageCover);
+    setScrollWatch(needsScroll);
   }
 
   function reach(scroller, top) {
-    const pagePane = [...document.querySelectorAll(".rx .rx-pane")].find((pane) => !scrollsInside(pane));
-    const pane = scroller.matches(".rx-pane") ? scroller : scroller === document.scrollingElement ? pagePane : null;
+    const pagePane = [...document.querySelectorAll(".app .workspace-pane")].find((pane) => !scrollsInside(pane));
+    const pane = scroller.matches(".workspace-pane") ? scroller : scroller === document.scrollingElement ? pagePane : null;
     if (!pane) return;
     const missing = Math.ceil(top - (scroller.scrollHeight - scroller.clientHeight));
     if (missing <= 0) return;
     const padding = Number.parseFloat(getComputedStyle(pane).paddingBlockEnd) || 0;
     hold(pane, "--float-room", "floatRoom", padding + missing);
+    setScrollWatch(true);
   }
 
   function schedule() {
@@ -79,11 +93,17 @@
     queueMicrotask(measure);
   }
 
+  const onMotionEnd = (event) => {
+    if (event.target instanceof Element && event.target.closest(FLOATING)) schedule();
+  };
+
   const changesLayout = (record) => record.type === "attributes" || [...record.addedNodes, ...record.removedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE);
   new MutationObserver((records) => { if (records.some(changesLayout)) measure(); })
     .observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden"] });
   resizes.observe(document.documentElement);
   window.Web.floatRoom = { measure, reach };
-  for (const type of ["animationend", "transitionend", "resize", "scroll"]) window.addEventListener(type, schedule, true);
+  window.addEventListener("resize", schedule, true);
+  window.addEventListener("animationend", onMotionEnd, true);
+  window.addEventListener("transitionend", onMotionEnd, true);
   schedule();
 })();

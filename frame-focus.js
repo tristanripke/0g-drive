@@ -3,13 +3,16 @@
   const ROWS = "tr, .tile, .folder-tile";
   const NAMES = ".fname-btn, .folder-open, .tile-media";
   const HOLDERS = "[data-file-id], [data-folder-path]";
-  const REGIONS = ".modal-backdrop, .rx-assist, .rx-selbar, .rx-drawer, .rx-toasts, .sidebar, .header, .rx-bar, .rx-pane, main";
+  const REGIONS = ".modal-backdrop, .assistant-panel, .suggest-panel, .selection-bar, .upload-drawer, .toast-stack, .sidebar, .header, .action-bar, .workspace-pane, main";
   const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]";
-  const PREFERRED = '[aria-current="page"], [role="option"][aria-selected="true"], input:not([type="hidden"], [type="checkbox"], [type="radio"], [readonly], :disabled), textarea:not([readonly], :disabled)';
+  const PREFERRED = '[data-initial-focus], [aria-current="page"], [role="option"][aria-selected="true"], input:not([type="hidden"], [type="checkbox"], [type="radio"], [readonly], :disabled), textarea:not([readonly], :disabled)';
   const LAYERS = [
     [".modal-backdrop", '.modal-backdrop [aria-modal="true"]'],
     [".nav-backdrop", ".sidebar.open"],
-    [".rx-ask-scrim", ".rx-assist"],
+    [".ask-scrim", ".assistant-panel"],
+    [".suggest-scrim", ".suggest-panel"],
+    [".ui-select-backdrop:not([hidden])", ".ui-select-menu:not([hidden])"],
+    [".type-filter-backdrop:not([hidden])", ".type-filter-menu:not([hidden])"],
   ];
   const BACKDROPS = LAYERS.map(([backdrop]) => backdrop).join(", ");
 
@@ -80,7 +83,7 @@
       return [byId, byName, byOrder, sameRow].some((element) => take(element, place));
     },
     back(root, place) {
-      return W.focus.restore(root, place) || take(root.querySelector(`.rx-files :is(${NAMES})`));
+      return W.focus.restore(root, place) || take(root.querySelector(`.files-pane :is(${NAMES})`));
     },
     first(root, selectors) {
       return selectors.some((selector) => [...root.querySelectorAll(selector)].some((element) => shown(element) && take(element)));

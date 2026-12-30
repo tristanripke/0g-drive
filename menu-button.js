@@ -1,6 +1,6 @@
 (function () {
   const W = window.Web;
-  const BUTTON = ".rx-new, .crumb-more-btn, .rx-ask-more";
+  const BUTTON = ".new-btn, .crumb-more-btn, .ask-more-btn";
   const MENU = '[role="menu"]';
   const ITEM = '[role="menuitem"]';
   const root = () => document.getElementById("root");
@@ -15,6 +15,7 @@
     if (!menu) return;
     menu.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
+    if (!open) resetTypeAhead();
     if (open && focus === "first") itemsOf(menu)[0]?.focus();
     if (open && focus === "last") itemsOf(menu).at(-1)?.focus();
     if (!open && focus === "button") button.focus();
@@ -26,6 +27,7 @@
   W.closeMenuButtons = () => closeAll();
 
   function close(menu) {
+    resetTypeAhead();
     const button = buttonOf(menu);
     if (button?.matches(BUTTON)) setOpen(button, false, "button");
     else W.closeRowMenu?.();
@@ -38,11 +40,35 @@
     End: (index, count) => count - 1,
   };
   const OPENERS = { Enter: "first", " ": "first", ArrowDown: "first", ArrowUp: "last" };
-  const typedKey = (event) => (event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey ? event.key.toLowerCase() : "");
+  const typedKey = (event) => (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey ? event.key.toLowerCase() : "");
+  let menuTyped = "";
+  let menuTypedAt = 0;
+  let menuTypedEl = null;
 
-  function typeAhead(items, active, key) {
-    const start = items.indexOf(active) + 1;
-    return [...items.slice(start), ...items.slice(0, start)].find((item) => item.textContent.trim().toLowerCase().startsWith(key));
+  function resetTypeAhead() {
+    menuTyped = "";
+    menuTypedAt = 0;
+    menuTypedEl = null;
+  }
+
+  function typeAhead(menu, items, active, key) {
+    const now = Date.now();
+    if (menuTypedEl !== menu || now - menuTypedAt > 600) menuTyped = "";
+    if (key === " " && !menuTyped) return null;
+    menuTypedEl = menu;
+    menuTypedAt = now;
+    menuTyped += key;
+    const textOf = (item) => item.textContent.trim().toLowerCase();
+    const start = items.indexOf(active) + (menuTyped.length === 1 ? 1 : 0);
+    const ordered = [...items.slice(start), ...items.slice(0, start)];
+    const hit = ordered.find((item) => textOf(item).startsWith(menuTyped));
+    if (hit) return hit;
+    if (menuTyped.length > 1 && key !== " ") {
+      menuTyped = key;
+      const singleStart = items.indexOf(active) + 1;
+      return [...items.slice(singleStart), ...items.slice(0, singleStart)].find((item) => textOf(item).startsWith(key)) || null;
+    }
+    return null;
   }
 
   const behaviour = {
@@ -103,8 +129,10 @@
       }
       const key = typedKey(event);
       if (!key) return false;
+      const hit = typeAhead(menu, items, active, key);
+      if (key === " " && !hit) return false;
       event.preventDefault();
-      typeAhead(items, active, key)?.focus();
+      hit?.focus();
       return true;
     },
   };
