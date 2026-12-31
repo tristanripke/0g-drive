@@ -2,6 +2,25 @@
 // the drive for on/off facts, or point at a control on the drive page.
 import { search, readText, findFiles, type Scope } from './knowledge'
 import { getDriveStatus, showInDrive, SHOW_TARGETS, type ShowTarget } from './bridge'
+import { formatNumber, t, type PlainMessageKey } from './i18n'
+
+const HIGHLIGHTED: Record<ShowTarget, PlainMessageKey> = {
+  connect: 'tool.highlighted.connect',
+  'lost-wallet': 'tool.highlighted.lostWallet',
+  storage: 'tool.highlighted.storage',
+  security: 'tool.highlighted.security',
+  recovery: 'tool.highlighted.recovery',
+  password: 'tool.highlighted.password',
+  'key-file': 'tool.highlighted.keyFile',
+  upload: 'tool.highlighted.upload',
+  'new-folder': 'tool.highlighted.newFolder',
+  trash: 'tool.highlighted.trash',
+  search: 'tool.highlighted.search',
+  'on-device-ai': 'tool.highlighted.onDeviceAi',
+  share: 'tool.highlighted.share',
+  sync: 'tool.highlighted.sync',
+  layout: 'tool.highlighted.layout',
+}
 
 export const TOOLS = [
   {
@@ -59,7 +78,7 @@ export const TOOLS = [
     function: {
       name: 'drive_status',
       description:
-        "This user's 0GDrive state as on/off facts: wallet connected, drive open, read-only, recovery / password status, on-device AI, uploading, low balance. Contains no addresses, file names or keys. Use it for questions about the user's own setup (\"is my drive backed up?\", \"why can't I…\").",
+        "This user's 0GDrive state as on/off facts: wallet connected, drive open, read-only, recovery / password status, on-device AI, uploading, lowBalance (true when the storage account balance is running low but uploads still work), and stopped (true when the storage account is stopped and uploads are paused). Contains no addresses, file names or keys. Use it for questions about the user's own setup (\"is my drive backed up?\", \"why can't I…\").",
       parameters: { type: 'object', properties: {} },
     },
   },
@@ -81,16 +100,30 @@ export const TOOLS = [
 /** what a tool call is doing, for the activity line */
 export function describe(name: string, args: Record<string, unknown>): string {
   switch (name) {
-    case 'search_knowledge':
-      return `Searched “${args.query}”${args.scope && args.scope !== 'all' ? ` in ${args.scope}` : ''}`
-    case 'read_source':
-      return `Read ${String(args.path).replace(/^\w+:/, '')}${args.start_line ? ` from line ${args.start_line}` : ''}`
+    case 'search_knowledge': {
+      const query = String(args.query ?? '')
+      if (args.scope === 'guide') return t('tool.searchedGuide', { query })
+      if (args.scope === '0gdrive') return t('tool.searchedDrive', { query })
+      if (args.scope === '0g-docs') return t('tool.searched0gDocs', { query })
+      if (args.scope === 'code') return t('tool.searchedCode', { query })
+      return t('tool.searchedAll', { query })
+    }
+    case 'read_source': {
+      const file = String(args.path).replace(/^\w+:/, '')
+      const start = args.start_line ? Number(args.start_line) : 0
+      const end = args.end_line ? Number(args.end_line) : 0
+      if (start && end && end !== start) {
+        return t('tool.readRange', { file, start: formatNumber(start), end: formatNumber(end) })
+      }
+      if (start) return t('tool.readLine', { file, start: formatNumber(start) })
+      return t('tool.readFile', { file })
+    }
     case 'find_files':
-      return `Looked for files “${args.query}”`
+      return t('tool.searchedFiles', { query: String(args.query ?? '') })
     case 'drive_status':
-      return 'Checked your drive’s status'
+      return t('tool.checkedStatus')
     case 'show_in_drive':
-      return `Pointed at ${String(args.target).replace(/-/g, ' ')} in the drive`
+      return SHOW_TARGETS.includes(args.target as ShowTarget) ? t(HIGHLIGHTED[args.target as ShowTarget]) : name
     default:
       return name
   }
