@@ -369,6 +369,7 @@ button.status-pill { cursor: pointer; }
     --scroll-track-start: var(--card-radius);
   }
   .ui-select-head { position: relative; display: flex; align-items: center; min-height: var(--touch); padding: var(--select-sheet-head-pad); font-size: var(--select-sheet-title-fs); font-weight: 600; color: var(--text); }
+  .ui-select-head .tray-close { margin-inline-start: auto; min-width: var(--touch); min-height: var(--touch); }
   .ui-select-menu button[role="option"] { min-height: var(--touch); }
   .type-filter-backdrop {
     display: block; position: fixed; inset: 0; z-index: 119;

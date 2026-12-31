@@ -514,6 +514,7 @@
   .toast-btn, .toast-close { min-height: var(--touch); }
   .toast-close { width: var(--touch); height: var(--touch); }
   :is(.assistant-panel, .suggest-panel, .tag-dialog, .ui-select-menu, .type-filter-menu, .menu-anchor > .action-menu) > .sheet-grab { display: block; }
+  :is(.assistant-panel, .suggest-panel, .ui-select-menu) { --tray-close: hidden; }
   .modal-backdrop:has(.tag-dialog) { align-items: flex-end; padding: 0; }
   .tag-dialog {
     max-width: none; max-height: calc(100svh - var(--ask-sheet-top));
@@ -575,13 +576,14 @@
 @media (max-width: 520px) {
   .modal-backdrop { align-items: flex-end; padding: 0; }
   .modal > .sheet-grab { display: block; }
+  .modal:not(.preview-modal) { --tray-close: hidden; }
   .modal {
     max-width: none; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; padding: var(--dialog-sheet-pad);
     border-inline: 0; border-bottom: 0; border-radius: var(--card-radius) var(--card-radius) 0 0;
   }
   .modal-actions { flex-wrap: wrap; }
   .modal-actions .btn { flex: 1; min-height: var(--touch); }
-  .modal .modal-actions .btn:not(.primary, .danger-solid) { min-width: max-content; }
+  .modal .modal-actions .btn { min-width: max-content; }
   .share-link-box { flex-direction: column; }
   .modal.preview-modal { height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; display: flex; flex-direction: column; padding: calc(var(--gap-group) + env(safe-area-inset-top)) var(--gap-group) calc(var(--gap-group) + env(safe-area-inset-bottom)); }
   .preview-head { margin-bottom: var(--gap); }
@@ -608,6 +610,14 @@
 .has-suggestions .suggest-panel.is-settled,
 .suggest-scrim.is-settled,
 .tag-dialog.is-settled { animation: none; }
+
+@container style(--tray-close: hidden) {
+  :is(.modal-actions, .suggest-head, .ask-top, .ui-select-head) > .tray-close:not(:focus-visible) {
+    position: absolute; width: var(--hairline); height: var(--hairline); min-width: 0; min-height: 0;
+    margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .modal-actions:not(:has(> :not(.tray-close)), :has(> .tray-close:focus-visible)) { margin-top: 0; }
+}
 
 .sheet-moving { transform: translateY(var(--sheet-y)); user-select: none; }
 .sheet-moving > .sheet-grab { cursor: grabbing; }

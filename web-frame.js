@@ -747,10 +747,10 @@
       const file = session.files.find((f) => f.id === m.id);
       if (!file) return "";
       const ends = expiryDate(m.days || 1);
-      return `<div class="modal-backdrop"><div class="modal share-view" role="dialog" aria-modal="true" aria-label="Link to ${W.esc(file.name)}">${W.ui.sheetGrab}<h2>Link to ${W.esc(file.name)}</h2><div class="share-link-box"><input class="key-input wide mono" readonly aria-label="Link" value="https://drive.example.com/#s=Q8xT2v-mN4pL7cR1…"></div><p class="small-print">Expires on ${ends}.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Done</button><button class="btn primary" type="button" data-action="copy-share-link">${UI.icons.copy}Copy link and close</button></div></div></div>`;
+      return `<div class="modal-backdrop"><div class="modal share-view" role="dialog" aria-modal="true" aria-label="Link to ${W.esc(file.name)}">${W.ui.sheetGrab}<h2>Link to ${W.esc(file.name)}</h2><div class="share-link-box"><input class="key-input wide mono" readonly aria-label="Link" value="https://drive.example.com/#s=Q8xT2v-mN4pL7cR1…"></div><p class="small-print">Expires on ${ends}.</p><div class="modal-actions"><button class="btn tray-close" type="button" data-action="close-modal">Done</button><button class="btn primary" type="button" data-action="copy-share-link">${UI.icons.copy}Copy link and close</button></div></div></div>`;
     }
     if (m.type === "add-funds") {
-      return `<div class="modal-backdrop"><div class="modal funds-modal" role="dialog" aria-modal="true" aria-label="Add funds">${W.ui.sheetGrab}<h2>Add funds</h2><div class="account-funds"><div class="funds-balance" role="status"><span class="muted">Account ID</span><span><code>acct-4f8a…1c2d</code> <button class="btn small" type="button" data-action="copy-account-id">${UI.icons.copy}Copy</button></span></div><div class="funds-balance" role="status"><span class="muted">Balance</span><span><strong>$${session.balance.toFixed(2)}</strong><span class="muted"> · about ${Math.max(1, Math.round(session.balance / 1.5))} weeks left at current usage</span></span></div><form class="banner-actions funds-form" data-live-form="add-funds"><label class="funds-amount"><span aria-hidden="true">$</span><input class="key-input item-text" id="funds-amount" inputmode="decimal" aria-label="Amount in US dollars" value="25"></label><button class="btn primary" type="submit">Pay by card</button></form><p class="muted small-print">Card payments are processed by 0G Pay and Stripe. On testnet, copy your Account ID above to request funds from 0G.</p></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Close</button></div></div></div>`;
+      return `<div class="modal-backdrop"><div class="modal funds-modal" role="dialog" aria-modal="true" aria-label="Add funds">${W.ui.sheetGrab}<h2>Add funds</h2><div class="account-funds"><div class="funds-balance" role="status"><span class="muted">Account ID</span><span><code>acct-4f8a…1c2d</code> <button class="btn small" type="button" data-action="copy-account-id">${UI.icons.copy}Copy</button></span></div><div class="funds-balance" role="status"><span class="muted">Balance</span><span><strong>$${session.balance.toFixed(2)}</strong><span class="muted"> · about ${Math.max(1, Math.round(session.balance / 1.5))} weeks left at current usage</span></span></div><form class="banner-actions funds-form" data-live-form="add-funds"><label class="funds-amount"><span aria-hidden="true">$</span><input class="key-input item-text" id="funds-amount" inputmode="decimal" aria-label="Amount in US dollars" value="25"></label><button class="btn primary" type="submit">Pay by card</button></form><p class="muted small-print">Card payments are processed by 0G Pay and Stripe. On testnet, copy your Account ID above to request funds from 0G.</p></div><div class="modal-actions"><button class="btn tray-close" type="button" data-action="close-modal">Close</button></div></div></div>`;
     }
     if (m.type === "password") {
       return `<div class="modal-backdrop"><form class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" data-live-form="password">${W.ui.sheetGrab}<h2 id="pw-title">${session.hasPassword ? "Change recovery password" : "Set a recovery password"}</h2><p class="muted">Use a recovery password to open your drive with read and delete access if you lose your wallet. Choose several unrelated words, because this password cannot be reset.</p><div class="form-field"><label class="form-field-label" for="pw-new">New password (at least 12 characters)</label><input class="key-input wide item-text" id="pw-new" type="password"></div><div class="form-field"><label class="form-field-label" for="pw-again">Confirm password</label><input class="key-input wide item-text" id="pw-again" type="password"></div><div class="inline-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Set password</button></div></form></div>`;
@@ -2288,7 +2288,7 @@
       renderLive(session.ask.open ? { focus: openAsk } : {});
       return true;
     }
-    const selectClose = t.closest(".ui-select-backdrop");
+    const selectClose = t.closest('.ui-select-backdrop, [data-action="close-select"]');
     if (selectClose) {
       event.preventDefault();
       const btn = selectClose.closest(".ui-select-wrap")?.querySelector(".ui-select");
@@ -2755,7 +2755,7 @@
       else navigate("ask");
       return;
     }
-    const selectClose = event.target.closest(".ui-select-backdrop");
+    const selectClose = event.target.closest('.ui-select-backdrop, [data-action="close-select"]');
     if (selectClose) {
       event.preventDefault();
       const wrap = selectClose.closest(".ui-select-wrap");
@@ -3189,7 +3189,7 @@
       }
       if (event.key === "Tab" && isOpen) {
         if (window.innerWidth <= 760) {
-          const items = opts.filter((el) => el.getClientRects().length);
+          const items = [...menu.querySelectorAll('[data-action="close-select"], button[role="option"]')].filter((el) => el.getClientRects().length);
           if (items.length) {
             const idx = items.indexOf(activeEl);
             event.preventDefault();
