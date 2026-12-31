@@ -13,6 +13,7 @@
     [".suggest-scrim", ".suggest-panel"],
     [".ui-select-backdrop:not([hidden])", ".ui-select-menu:not([hidden])"],
     [".type-filter-backdrop:not([hidden])", ".type-filter-menu:not([hidden])"],
+    [".action-menu-backdrop", ".menu-anchor > .action-menu"],
   ];
   const BACKDROPS = LAYERS.map(([backdrop]) => backdrop).join(", ");
 
@@ -41,14 +42,15 @@
     return true;
   }
 
-  function dialogOf(root) {
+  function layerOf(root) {
     if (root.querySelector(".spec-page")) return null;
-    for (const [backdrop, surface] of LAYERS) {
-      const layer = root.querySelector(surface);
-      if (layer && visible(root.querySelector(backdrop))) return layer;
+    for (const [backdrop, layer] of LAYERS) {
+      const [scrim, surface] = [backdrop, layer].map((selector) => root.querySelector(selector));
+      if (surface && visible(scrim)) return { scrim, surface };
     }
     return null;
   }
+  const dialogOf = (root) => layerOf(root)?.surface ?? null;
 
   function intoDialog(root) {
     const dialog = dialogOf(root);
@@ -58,6 +60,7 @@
   }
 
   W.focus = {
+    layerOf,
     dialogOf,
     intoDialog,
     keyOf: (element) => `${kindOf(element)}|${regionOf(element)}|${holderOf(element)}`,

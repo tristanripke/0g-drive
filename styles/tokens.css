@@ -225,7 +225,7 @@
   --nav-toggle-icon: 20px;
 
   --dialog-pad: 24px;
-  --dialog-pad-phone-y: 20px;
+  --dialog-sheet-pad: 0 16px calc(20px + env(safe-area-inset-bottom));
   --dialog-width: 540px;
   --dialog-radius: var(--r-lg);
   --dialog-bg: var(--panel);
@@ -471,6 +471,12 @@
   --sheet-pad-y: 32px;
   --sheet-pad-x: 20px;
   --sheet-pad-x-narrow: 12px;
+  --sheet-grab-w: 40px;
+  --sheet-grab-h: 4px;
+  --sheet-grab-gap: var(--gap);
+  --sheet-grab-bg: var(--field-line);
+  --sheet-motion: var(--dur-slide);
+  --sheet-ease: var(--ease-out);
   --phone-surface: var(--bg);
   --full-card-title-fs: var(--fs-2xl);
 
@@ -481,12 +487,12 @@
   --step-card-width: 520px;
   --step-pad: 64px 32px 32px;
   --step-pad-plain: 32px;
-  --step-pad-phone: 72px 20px 24px;
-  --step-pad-plain-phone: 24px 20px;
+  --step-pad-phone: 72px 20px calc(24px + env(safe-area-inset-bottom));
+  --step-pad-plain-phone: 24px 20px calc(24px + env(safe-area-inset-bottom));
   --step-error-h: 48px;
   --welcome-pad: 64px 24px 60px;
   --welcome-pad-narrow: 40px 16px 36px;
-  --welcome-pad-phone: 32px 20px 28px;
+  --welcome-pad-phone: 32px 20px calc(28px + env(safe-area-inset-bottom));
   --welcome-icon: 72px;
   --welcome-sub-max: 520px;
   --welcome-cta-pad: 0 28px;
@@ -617,7 +623,6 @@
   --menu-icon-color: var(--text-dim);
   --menu-rule: var(--border-soft);
   --menu-offset: 4px;
-  --menu-title: var(--text-dim);
 
   --move-indent-base: 12px;
   --move-indent: 16px;
@@ -658,9 +663,7 @@
   --select-opt-bg-on: transparent;
   --select-opt-text-on: var(--text);
   --select-opt-check: var(--accent);
-  --select-grab-w: 40px;
-  --select-grab-h: 4px;
-  --select-sheet-pad: 8px 8px 20px;
+  --select-sheet-pad: 0 8px calc(16px + env(safe-area-inset-bottom));
   --select-sheet-rule-inset: var(--gap);
   --select-sheet-head-pad: 0 8px;
   --select-sheet-title-fs: var(--fs-lg);
@@ -714,8 +717,7 @@
   --tag-row-icon: 16px;
   --tag-box-size: 18px;
   --tag-box-glyph: 14px;
-  --tag-sheet-pad: 20px 16px;
-  --tag-sheet-bottom: 20px;
+  --tag-sheet-pad: 0 16px calc(20px + env(safe-area-inset-bottom));
 
   --activity-inset: var(--gap-wide);
   --activity-badge-room: calc(var(--badge-size) + var(--badge-gap));
@@ -790,8 +792,6 @@
   --ask-field-pad: 6px 6px 6px 16px;
   --ask-field-max-h: 160px;
   --ask-sheet-top: 84px;
-  --ask-grab-w: 40px;
-  --ask-grab-h: 4px;
   --ask-vn-w: 44px;
   --ask-vw-pad: 10px 0;
   --ask-mono-fs: var(--fs-xs);

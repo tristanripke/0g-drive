@@ -277,10 +277,11 @@
   .action-bar:has(.view-actions > :not(.drive-fab, .layout-toggle, .type-filter-wrap, .suggest-btn, .new-tag-btn)) .breadcrumb { flex-basis: 100%; max-width: none; }
   .action-bar:has(.view-actions > :not(.drive-fab, .layout-toggle, .type-filter-wrap, .suggest-btn, .new-tag-btn)) .view-actions { flex-basis: 100%; flex-wrap: wrap; margin-inline-start: 0; }
   .standalone-view { background: var(--bg); padding-bottom: 0; }
+  .standalone-view.has-preview { min-height: 100dvh; }
   .start-stage { margin: var(--sheet-inset-y) calc(var(--sheet-inset-x) - var(--gap-group)); grid-template-rows: minmax(0, 1fr); place-items: stretch; }
   .has-preview .start-stage {
-    margin: 0 calc(var(--sheet-inset-x) - var(--gap-group));
-    padding: var(--pv-phone-top) 0 calc(var(--sheet-inset-y) + env(safe-area-inset-bottom));
+    margin: 0 calc(max(var(--app-pad-phone-x), env(safe-area-inset-right)) * -1) 0 calc(max(var(--app-pad-phone-x), env(safe-area-inset-left)) * -1);
+    padding: var(--pv-phone-top) 0 0;
     display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch;
   }
 }

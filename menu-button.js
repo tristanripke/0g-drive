@@ -73,6 +73,11 @@
 
   const behaviour = {
     click(event) {
+      if (event.target.closest?.(".action-menu-backdrop")) {
+        event.preventDefault();
+        W.closeRowMenu?.();
+        return true;
+      }
       const button = event.target.closest?.(BUTTON);
       if (button) {
         event.preventDefault();

@@ -259,7 +259,13 @@
   .drag-badge { transition: opacity var(--dur-fast) var(--ease-out); }
 }
 
-.ask-scrim, .ask-grab { display: none; }
+.sheet-grab {
+  display: none; flex: none; width: var(--sheet-grab-w); height: var(--sheet-grab-h); margin: var(--sheet-grab-gap) auto;
+  border-radius: var(--r-pill); background: var(--sheet-grab-bg); cursor: grab;
+}
+.sheet-grab.spec-static { display: block; }
+
+.ask-scrim { display: none; }
 .assistant-panel {
   position: relative; display: flex; flex-direction: column; min-height: 0;
   margin-inline-end: calc(var(--ask-app-pad) * -1);
@@ -402,7 +408,7 @@
 .ask-vline.hit .ask-vn { color: var(--text-dim); }
 .ask-vl { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.suggest-scrim, .suggest-grab { display: none; }
+.suggest-scrim { display: none; }
 .suggest-panel {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   border: var(--hairline) solid var(--suggest-line); border-radius: var(--suggest-radius); background: var(--suggest-bg); color: var(--text); font-size: var(--suggest-fs);
@@ -507,15 +513,16 @@
   .toast { max-width: none; }
   .toast-btn, .toast-close { min-height: var(--touch); }
   .toast-close { width: var(--touch); height: var(--touch); }
+  :is(.assistant-panel, .suggest-panel, .tag-dialog, .ui-select-menu, .type-filter-menu, .menu-anchor > .action-menu) > .sheet-grab { display: block; }
   .modal-backdrop:has(.tag-dialog) { align-items: flex-end; padding: 0; }
   .tag-dialog {
     max-width: none; max-height: calc(100svh - var(--ask-sheet-top));
-    padding: var(--tag-sheet-pad); padding-bottom: calc(var(--tag-sheet-bottom) + env(safe-area-inset-bottom));
-    border-bottom: 0; border-radius: var(--dialog-radius) var(--dialog-radius) 0 0;
+    padding: var(--tag-sheet-pad);
+    border-inline: 0; border-bottom: 0; border-radius: var(--card-radius) var(--card-radius) 0 0;
     --tag-row-h: var(--touch); --input-h: var(--touch);
   }
   .tag-dialog .tag-list { max-height: none; }
-  .modal { --scroll-track-start: var(--dialog-radius); }
+  .modal { --scroll-track-start: var(--card-radius); }
   .tag-dialog .modal-actions { flex-wrap: wrap; }
   .tag-dialog .modal-actions .btn { flex: 1; min-height: var(--touch); }
   .has-assistant, .has-suggestions { height: 100svh; padding-bottom: 0; overflow: hidden; }
@@ -525,8 +532,7 @@
     border: 0; border-top: var(--hairline) solid var(--suggest-sheet-line); border-radius: var(--card-radius) var(--card-radius) 0 0;
     background: var(--panel); box-shadow: var(--suggest-shadow);
   }
-  .suggest-grab { display: block; flex: none; width: var(--ask-grab-w); height: var(--ask-grab-h); margin: var(--gap) auto 0; border-radius: var(--r-pill); background: var(--border-strong); }
-  .suggest-head { padding-top: var(--gap-tight); }
+  .suggest-head { padding-top: 0; }
   .ask-scrim { display: block; position: fixed; inset: 0; z-index: 109; background: var(--scrim); }
   .assistant-panel {
     position: fixed; top: var(--ask-sheet-top); left: 0; right: 0; bottom: 0; z-index: 110;
@@ -534,14 +540,13 @@
     border-radius: var(--card-radius) var(--card-radius) 0 0; box-shadow: var(--shadow);
     --ask-pad: var(--ask-pad-phone); --ask-icon-btn: var(--touch);
   }
-  .ask-grab { display: block; flex: none; width: var(--ask-grab-w); height: var(--ask-grab-h); margin: var(--gap) auto 0; border-radius: var(--r-pill); background: var(--border-strong); }
   .ask-foot { padding-bottom: calc(var(--ask-foot-bottom) + env(safe-area-inset-bottom)); }
   @media (prefers-reduced-motion: no-preference) {
     .ask-scrim { animation: fade-in var(--dur-fade) var(--ease-out); }
-    .assistant-panel { animation: sheet-slide-in var(--places-motion) var(--ease-out); }
+    .assistant-panel { animation: sheet-slide-in var(--sheet-motion) var(--sheet-ease); }
     .suggest-scrim { animation: fade-in var(--dur-fade) var(--ease-out); }
-    .has-suggestions .suggest-panel { animation: sheet-slide-in var(--places-motion) var(--ease-out); }
-    .tag-dialog { animation: sheet-slide-in var(--places-motion) var(--ease-out); }
+    .has-suggestions .suggest-panel { animation: sheet-slide-in var(--sheet-motion) var(--sheet-ease); }
+    .tag-dialog { animation: sheet-slide-in var(--sheet-motion) var(--sheet-ease); }
   }
   .bottom-dock, .bottom-dock:has(.upload-drawer) {
     --dock-part-w: 100%;
@@ -569,9 +574,14 @@
 
 @media (max-width: 520px) {
   .modal-backdrop { align-items: flex-end; padding: 0; }
-  .modal { border-radius: var(--r-lg) var(--r-lg) 0 0; max-height: 92dvh; overflow-y: auto; padding: var(--dialog-pad-phone-y) var(--gap-wide) calc(var(--dialog-pad-phone-y) + env(safe-area-inset-bottom)); border-bottom: none; }
+  .modal > .sheet-grab { display: block; }
+  .modal {
+    max-width: none; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain; padding: var(--dialog-sheet-pad);
+    border-inline: 0; border-bottom: 0; border-radius: var(--card-radius) var(--card-radius) 0 0;
+  }
   .modal-actions { flex-wrap: wrap; }
   .modal-actions .btn { flex: 1; min-height: var(--touch); }
+  .modal .modal-actions .btn:not(.primary, .danger-solid) { min-width: max-content; }
   .share-link-box { flex-direction: column; }
   .modal.preview-modal { height: 100dvh; max-height: 100dvh; border-radius: 0; display: flex; flex-direction: column; padding: calc(var(--gap-group) + env(safe-area-inset-top)) var(--gap-group) calc(var(--gap-group) + env(safe-area-inset-bottom)); }
   .preview-head { margin-bottom: var(--gap); }
@@ -598,3 +608,12 @@
 .has-suggestions .suggest-panel.is-settled,
 .suggest-scrim.is-settled,
 .tag-dialog.is-settled { animation: none; }
+
+.sheet-moving { transform: translateY(var(--sheet-y)); user-select: none; }
+.sheet-moving > .sheet-grab { cursor: grabbing; }
+.scrim-moving { background: color-mix(in srgb, var(--scrim) calc(var(--sheet-shown) * 100%), transparent); }
+.scrim-moving:not(.ask-scrim, .suggest-scrim) { backdrop-filter: blur(calc(var(--dialog-scrim-blur) * var(--sheet-shown))); }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-moving.is-released { transition: transform var(--sheet-motion) var(--sheet-ease); }
+  .scrim-moving.is-released { transition: background-color var(--sheet-motion) var(--sheet-ease), backdrop-filter var(--sheet-motion) var(--sheet-ease); }
+}

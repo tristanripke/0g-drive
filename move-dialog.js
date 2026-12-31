@@ -41,7 +41,7 @@
     const list = paths.map((path) => option(path, { selected: path === defaultInto, isNew: added.includes(path), isCurrent: path === currentPath, isDisabled: disabledSet.has(path) })).join("");
     const create = naming === null ? newButton(defaultInto) : field(defaultInto, naming, problemOf(paths, defaultInto, naming));
     const canMove = !disabledSet.has(defaultInto);
-    return `<div class="modal-backdrop"><form class="modal move-modal" role="dialog" aria-modal="true" aria-label="${W.esc(title)}"><h2>${W.esc(title)}</h2><div class="move-list" role="listbox" aria-label="Destination folder">${list}</div>${create}<div class="modal-actions"><button class="btn" type="button" data-action="close-modal"${W.go("list")}>Cancel</button><button class="btn primary" type="submit"${canMove ? W.go(added.includes(defaultInto) ? "moved-new" : "moved") : " disabled"}>Move here</button></div></form></div>`;
+    return `<div class="modal-backdrop"><form class="modal move-modal" role="dialog" aria-modal="true" aria-label="${W.esc(title)}">${UI.sheetGrab}<h2>${W.esc(title)}</h2><div class="move-list" role="listbox" aria-label="Destination folder">${list}</div>${create}<div class="modal-actions"><button class="btn" type="button" data-action="close-modal"${W.go("list")}>Cancel</button><button class="btn primary" type="submit"${canMove ? W.go(added.includes(defaultInto) ? "moved-new" : "moved") : " disabled"}>Move here</button></div></form></div>`;
   };
 
   const openDialog = () => document.getElementById("root")?.querySelector(".move-modal");

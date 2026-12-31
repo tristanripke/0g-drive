@@ -40,6 +40,7 @@
   UI.folderGlyph = (open = false) =>
     svg(open ? '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v1H3z"/><path d="M3 10h18l-1.5 7.5a2 2 0 01-2 1.5h-11a2 2 0 01-2-1.5z"/>' : '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>', "tree-folder-ico", "1.5");
   UI.icons = { more, upload, copy, search };
+  UI.sheetGrab = '<div class="sheet-grab" aria-hidden="true"></div>';
 
   const HERO_CLOUD = "M14 34A7 7 0 0 1 13.4 20.03 11 11 0 0 1 34.6 17.2 8.5 8.5 0 0 1 34 34Z";
   const HERO_DOC = "M18 10h9.5l6.5 6.5V36a2 2 0 0 1-2 2H18a2 2 0 0 1-2-2V12a2 2 0 0 1 2-2Z";
@@ -98,7 +99,7 @@
   };
 
   UI.select = ({ label, value, options, id = `ui-select-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` }) =>
-    `<div class="ui-select-wrap"><button type="button" class="ui-select" id="${id}" aria-label="${label}" aria-labelledby="${id} ${id}-value" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-list"><span class="ui-select-value" id="${id}-value">${value}</span><svg class="ico ui-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="ui-select-backdrop" hidden></div><div class="ui-select-menu" hidden><div class="ui-select-grab" aria-hidden="true"></div><div class="ui-select-head"><span class="ui-select-title">${label}</span></div><div class="ui-select-opts" id="${id}-list" role="listbox" aria-label="${label}" tabindex="-1">${options.map((option) => `<button type="button" role="option" aria-selected="${option === value}"${option === value ? ' class="selected"' : ""}>${W.icon("check")}<span class="ui-select-opt">${option}</span></button>`).join("")}</div></div></div>`;
+    `<div class="ui-select-wrap"><button type="button" class="ui-select" id="${id}" aria-label="${label}" aria-labelledby="${id} ${id}-value" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-list"><span class="ui-select-value" id="${id}-value">${value}</span><svg class="ico ui-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="ui-select-backdrop" hidden></div><div class="ui-select-menu" hidden>${UI.sheetGrab}<div class="ui-select-head"><span class="ui-select-title">${label}</span></div><div class="ui-select-opts" id="${id}-list" role="listbox" aria-label="${label}" tabindex="-1">${options.map((option) => `<button type="button" role="option" aria-selected="${option === value}"${option === value ? ' class="selected"' : ""}>${W.icon("check")}<span class="ui-select-opt">${option}</span></button>`).join("")}</div></div></div>`;
 
   UI.TYPE_FILTERS = [
     { id: "all", label: "All types", emptyNoun: "files" },
@@ -183,15 +184,15 @@
       : trigger;
     const dataVal = active ? activeCats.map((c) => c.id).join(",") : "all";
     const foot = `<div class="type-filter-foot">${active ? '<button type="button" class="btn small" data-action="clear-type-filter">Clear</button>' : ""}<button type="button" class="btn primary small type-filter-done" data-action="close-type-menu">Done</button></div>`;
-    return `<div class="type-filter-wrap${active ? " is-active" : ""}" data-type-filter="${W.esc(dataVal)}">${control}<div class="type-filter-backdrop" hidden></div><div class="type-filter-menu" hidden><div class="type-filter-grab" aria-hidden="true"></div><div class="type-filter-head"><span class="type-filter-title">Filter by type</span></div><div class="type-filter-opts" id="${listId}" role="listbox" aria-label="Filter by type" aria-multiselectable="true" tabindex="-1">${allRow}${sep}${catRows}</div>${foot}</div></div>`;
+    return `<div class="type-filter-wrap${active ? " is-active" : ""}" data-type-filter="${W.esc(dataVal)}">${control}<div class="type-filter-backdrop" hidden></div><div class="type-filter-menu" hidden>${UI.sheetGrab}<div class="type-filter-head"><span class="type-filter-title">Filter by type</span></div><div class="type-filter-opts" id="${listId}" role="listbox" aria-label="Filter by type" aria-multiselectable="true" tabindex="-1">${allRow}${sep}${catRows}</div>${foot}</div></div>`;
   };
 
   let menuSerial = 0;
   UI.menu = (items, name = "", id = "") =>
-    `<div class="action-menu"${id ? ` id="${id}"` : ""} role="menu"${name ? ` aria-label="Actions for ${name}"` : ""}>${name ? `<p class="action-menu-title" aria-hidden="true" title="${name}">${name}</p>` : ""}${items.map((item) => (item === "-" ? '<hr role="separator">' : `<button type="button" role="menuitem" class="${[item.danger ? "danger" : "", item.disabled ? "is-disabled" : ""].filter(Boolean).join(" ")}"${item.disabled ? ' aria-disabled="true" tabindex="-1"' : ""}${item.disabled ? "" : W.go(item.go)}>${UI.icon(item.icon)}${item.label}</button>`)).join("")}</div>`;
+    `<div class="action-menu"${id ? ` id="${id}"` : ""} role="menu"${name ? ` aria-label="Actions for ${name}"` : ""}>${UI.sheetGrab}${name ? `<p class="action-menu-title" aria-hidden="true" title="${name}">${name}</p>` : ""}${items.map((item) => (item === "-" ? '<hr role="separator">' : `<button type="button" role="menuitem" class="${[item.danger ? "danger" : "", item.disabled ? "is-disabled" : ""].filter(Boolean).join(" ")}"${item.disabled ? ' aria-disabled="true" tabindex="-1"' : ""}${item.disabled ? "" : W.go(item.go)}>${UI.icon(item.icon)}${item.label}</button>`)).join("")}</div>`;
   UI.moreButton = (name, screen = "menu", menu = null) => {
     const menuId = menu ? `action-menu-${menuSerial++}` : "";
-    return `<span class="menu-anchor"><button type="button" class="more-btn" aria-label="More actions for ${name}" aria-haspopup="menu" aria-expanded="${menu ? "true" : "false"}"${menuId ? ` aria-controls="${menuId}"` : ""}${W.go(screen)}>${kebab}</button>${menu ? UI.menu(menu, name, menuId) : ""}</span>`;
+    return `<span class="menu-anchor"><button type="button" class="more-btn" aria-label="More actions for ${name}" aria-haspopup="menu" aria-expanded="${menu ? "true" : "false"}"${menuId ? ` aria-controls="${menuId}"` : ""}${W.go(screen)}>${kebab}</button>${menu ? `<button type="button" class="action-menu-backdrop" tabindex="-1" aria-label="Close menu"></button>${UI.menu(menu, name, menuId)}` : ""}</span>`;
   };
   UI.tipButton = ({ icon, label, danger = false, wide = false, go, tip = false }) =>
     `<button class="more-btn tooltip-trigger${danger ? " danger" : ""}${wide ? " wide-only" : ""}${tip ? " show-tip" : ""}" aria-label="${label}" data-tip="${label}"${W.go(go)}>${UI.icon(icon)}</button>`;
@@ -463,7 +464,7 @@
     const running = rows.filter((row) => RUNNING.has(row.state) && !row.saving).length;
     const kept = rows.filter((row) => row.state === "done").length;
     const body = kept ? `<p class="ask-message" id="cancel-uploads-text">${plural(kept, "{count} finished upload will stay in your drive.", "{count} finished uploads will stay in your drive.")}</p>` : "";
-    return `<div class="modal-backdrop"><div class="modal ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="cancel-uploads-title"${kept ? ' aria-describedby="cancel-uploads-text"' : ""}><h2 id="cancel-uploads-title">${plural(running, "Cancel {count} upload?", "Cancel {count} uploads?")}</h2>${body}<div class="modal-actions"><button class="btn" type="button"${W.go(back)}>Keep uploading</button><button class="btn danger-solid" type="button"${W.go("upload-cancelled-all")}>Cancel uploads</button></div></div></div>`;
+    return `<div class="modal-backdrop"><div class="modal ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="cancel-uploads-title"${kept ? ' aria-describedby="cancel-uploads-text"' : ""}>${UI.sheetGrab}<h2 id="cancel-uploads-title">${plural(running, "Cancel {count} upload?", "Cancel {count} uploads?")}</h2>${body}<div class="modal-actions"><button class="btn" type="button"${W.go(back)}>Keep uploading</button><button class="btn danger-solid" type="button"${W.go("upload-cancelled-all")}>Cancel uploads</button></div></div></div>`;
   };
   const drawerRow = (row) => {
     const mark = END_MARKS[row.state];
@@ -556,10 +557,10 @@
       ? `<div class="ask-viewer" role="dialog" aria-labelledby="vw-path"><div class="ask-vw-head"><button type="button" class="ask-icon" aria-label="Back to answer"${W.go("ask")}>${UI.icon("back")}</button><div class="ask-vw-title"><b id="vw-path" title="${W.esc(source.path)}">${W.esc(source.path)}</b><span>Lines ${source.from} to ${source.to}</span></div><a class="btn ghost small ask-orig" href="#" aria-label="Open original" title="Open original">${UI.icon("external")}<span class="ask-orig-lbl">Open original</span></a></div><div class="ask-vw-body" tabindex="0" aria-label="Source text">${source.lines.map((line, index) => { const n = source.start + index; return `<div class="ask-vline${n >= source.from && n <= source.to ? " hit" : ""}"><span class="ask-vn">${n}</span><span class="ask-vl">${W.esc(line) || " "}</span></div>`; }).join("")}</div></div>`
       : "";
     const content = mode === "setup" ? setupBody : mode === "empty" ? emptyBody : chatBody;
-    return `<div class="ask-scrim" aria-hidden="true"></div><section class="assistant-panel" id="ask-panel" role="${modal ? "dialog" : "region"}"${modal ? ' aria-modal="true"' : ""} aria-labelledby="${mode === "source" ? "vw-path" : "ask-title"}"><div class="ask-grab" aria-hidden="true"></div><header class="ask-top"${mode === "source" ? " hidden" : ""}><div class="ask-head"><h2 class="ask-title" id="ask-title" tabindex="-1">Assistant</h2><span class="ask-badge" title="Runs GLM-5.3 in a secure enclave on 0G Private Computer.">${UI.icon("lock")}GLM-5.3 · private</span></div><span class="ask-sp"></span>${newBtn}${menu}<button type="button" class="ask-icon ask-close-btn" aria-label="Close assistant">${W.icon("close")}</button></header>${content}${viewer}</section>`;
+    return `<div class="ask-scrim" aria-hidden="true"></div><section class="assistant-panel" id="ask-panel" role="${modal ? "dialog" : "region"}"${modal ? ' aria-modal="true"' : ""} aria-labelledby="${mode === "source" ? "vw-path" : "ask-title"}">${UI.sheetGrab}<header class="ask-top"${mode === "source" ? " hidden" : ""}><div class="ask-head"><h2 class="ask-title" id="ask-title" tabindex="-1">Assistant</h2><span class="ask-badge" title="Runs GLM-5.3 in a secure enclave on 0G Private Computer.">${UI.icon("lock")}GLM-5.3 · private</span></div><span class="ask-sp"></span>${newBtn}${menu}<button type="button" class="ask-icon ask-close-btn" aria-label="Close assistant">${W.icon("close")}</button></header>${content}${viewer}</section>`;
   };
 
-  UI.dialog = (inner, label, className = "modal") => `<div class="modal-backdrop"><div class="${className}" role="dialog" aria-modal="true" aria-label="${label}">${inner}</div></div>`;
+  UI.dialog = (inner, label, className = "modal") => `<div class="modal-backdrop"><div class="${className}" role="dialog" aria-modal="true" aria-label="${label}">${/\bpreview-modal\b/.test(className) ? "" : UI.sheetGrab}${inner}</div></div>`;
 
   UI.page = ({ header = {}, notice = "", sidebar = {}, bar = {}, body = "", assist = "", overlay = "", suggest = "", bottom = "", classes = "", announce = "" } = {}) => {
     const withAsk = Boolean(assist);

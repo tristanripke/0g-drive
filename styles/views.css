@@ -550,11 +550,10 @@ tr.folder-row { display: table-row; padding: 0; border-bottom: 0; }
   .settings-view .row-icon-btn .btn, .ui-select { min-height: var(--touch); }
   .settings-view .ui-select { min-height: var(--select-h); }
   .app-overlay > .more-btn:first-child { display: none; }
-  .tile .menu-anchor > .action-menu, .folder-tile .menu-anchor > .action-menu { position-area: none; top: auto; inset-inline: var(--gap-group); bottom: var(--gap-group); margin: 0; }
-  .tile .action-menu-title, .folder-tile .action-menu-title { display: block; margin: 0; padding: var(--menu-item-pad); line-height: var(--menu-item-h); color: var(--menu-title); font-size: var(--menu-item-fs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .start-card { grid-row: 1; width: 100%; max-width: none; height: auto; min-height: 100%; border: var(--hairline) solid var(--card-line); border-radius: var(--card-radius); padding: var(--sheet-pad-y) var(--sheet-pad-x); }
   .step-card { grid-row: 1; width: 100%; max-width: none; min-height: 100%; display: grid; align-content: center; border: var(--hairline) solid var(--card-line); border-radius: var(--card-radius); padding: var(--sheet-pad-y) var(--sheet-pad-x); }
   .step-card:has(.step-back) { padding: var(--card-pad-block-phone) var(--sheet-pad-x); }
+  .has-preview .start-card, .has-preview .step-card { border-width: var(--hairline) 0 0; border-radius: var(--card-radius) var(--card-radius) 0 0; }
   .has-preview .start-card { min-height: 0; height: auto; padding: var(--welcome-pad-phone); }
   .has-preview .start-card.welcome h1 { font-size: var(--card-title-fs); }
   .has-preview .step-card { min-height: 0; height: auto; display: block; padding: var(--step-pad-plain-phone); }
