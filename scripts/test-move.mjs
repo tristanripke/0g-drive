@@ -116,7 +116,8 @@ const treeLabel = (name) => page.locator('.sidebar .tree-label', { has: page.loc
 const names = () => page.$$eval('table .fname-btn', (els) => els.map((e) => e.textContent.trim()).sort())
 const fileRow = (name) => page.locator('table tr', { has: page.locator('.fname-btn', { hasText: name }) })
 const picker = page.locator('.move-modal')
-const opt = (label) => picker.getByRole('option', { name: new RegExp(`^${label}\\s*(current|new)?$`) })
+// an option's name: the folder, ", in" its parent, then ", Current folder" or ", New"
+const opt = (label) => picker.getByRole('option', { name: new RegExp(`^${label}(\\s*, in [^,]+)?(\\s*, (current folder|new))?$`, 'i') })
 const moveHere = picker.getByRole('button', { name: 'Move here' })
 const pickerError = () => picker.locator('.error-text').allTextContents().then((t) => t.join(' | '))
 let promptAnswer = ''
@@ -130,14 +131,17 @@ page.on('console', (m) => {
 answerAsks(page, (q) => (q.prompt && q.title === 'New folder' ? promptAnswer : true))
 const newFolder = async (name) => {
   promptAnswer = name
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await treeRow(name).first().waitFor({ timeout: 5 * 60_000 })
+  // a new folder shows at once and is stored in the background: stored once the progress line is off
+  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 5 * 60_000, polling: 500 })
 }
 const openFolder = async (name) => {
   await treeLabel(name).first().click()
 }
 const upload = async (files) => {
-  await page.setInputFiles('.dropzone input[type=file]', files.map(([name, text]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })))
+  await page.setInputFiles('input.file-picker', files.map(([name, text]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })))
   for (const [name] of files) await fileRow(name).waitFor({ timeout: 8 * 60_000 })
 }
 
@@ -145,7 +149,7 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
   await upload([['A.TXT', 'root file']])
   await newFolder('Docs')
   await newFolder('Work')
@@ -159,10 +163,10 @@ try {
 
   // ── grid view: "Select all" above the tiles (all, partial, none)
   await page.getByRole('button', { name: 'Grid view' }).click()
-  const selectAll = page.locator('.grid-select-all input')
+  const selectAll = page.locator('.file-grid-head input')
   const gridSel = () => page.evaluate(() => ({
-    all: document.querySelector('.grid-select-all input').checked,
-    partial: document.querySelector('.grid-select-all input').indeterminate,
+    all: document.querySelector('.file-grid-head input').checked,
+    partial: document.querySelector('.file-grid-head input').indeterminate,
     tiles: [...document.querySelectorAll('.tile-check')].map((c) => c.checked),
     bar: document.querySelector('.sel-count')?.textContent ?? '',
   }))
@@ -183,8 +187,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
   const phoneSel = await page.evaluate(() => {
-    const r = document.querySelector('.grid-select-all').getBoundingClientRect()
-    const box = document.querySelector('.grid-select-all input').getBoundingClientRect()
+    const r = document.querySelector('.file-grid-head .item-check').getBoundingClientRect()
+    const box = document.querySelector('.file-grid-head input').getBoundingClientRect()
     return { overflow: document.documentElement.scrollWidth - window.innerWidth, h: Math.round(r.height), right: Math.round(r.right), box: Math.round(box.width) }
   })
   check('phone: Select all ≥44 px tall, 20 px box, inside the screen',
@@ -195,7 +199,7 @@ try {
   // ── folder: Work/Reports → Docs (clash) → new Docs/2026, one transaction
   const workReports = page.locator('.sidebar .tree-row', { has: page.locator('.tree-label[title="Work/Reports"]') })
   await workReports.hover() // a row's buttons show while you point at it
-  await workReports.getByRole('button', { name: 'Move folder' }).click()
+  await workReports.getByRole('button', { name: 'Move Reports', exact: true }).click()
   await picker.waitFor()
   const states = {}
   for (const label of ['My drive', 'Docs', 'Work', 'Reports']) states[label] = await opt(label).first().isDisabled()
@@ -204,7 +208,7 @@ try {
   await opt('Docs').click()
   const clash = { error: await pickerError(), disabled: await moveHere.isDisabled() }
   check('a folder of the same name (other case) in the destination is refused',
-    clash.disabled && /already a folder named “reports” in “Docs”/.test(clash.error), JSON.stringify(clash))
+    clash.disabled && /folder named “reports” already exists in “Docs”/.test(clash.error), JSON.stringify(clash))
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
@@ -220,36 +224,43 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 })
 
   await picker.getByRole('button', { name: /New folder in “Docs”/ }).click()
-  await picker.getByRole('textbox', { name: 'New folder name' }).fill('2026')
+  await picker.getByRole('textbox', { name: 'New folder in “Docs”' }).fill('2026')
   await picker.getByRole('button', { name: 'Add' }).click()
   const pending = { selected: await opt('2026').first().getAttribute('aria-selected'), error: await pickerError() }
   check('"New folder in Docs" adds Docs/2026 and selects it', pending.selected === 'true' && pending.error === '', JSON.stringify(pending))
   let before = { txs, signs }
   await moveHere.click()
-  await page.locator('.activity li', { hasText: 'Moved folder Work/Reports → Docs/2026/Reports' }).waitFor({ timeout: 10 * 60_000 })
-  await picker.waitFor({ state: 'detached' })
+  // the picker stays open until a folder move is stored
+  await picker.waitFor({ state: 'detached', timeout: 10 * 60_000 })
   await fileRow('a.txt').waitFor({ timeout: 2 * 60_000 })
   const afterFolder = { txs: txs - before.txs, signs: signs - before.signs, crumbs: await crumbs(), files: await names() }
   check('folder move with a new destination: no wallet prompt; the open folder follows',
     afterFolder.txs === 0 && afterFolder.signs === 0 && afterFolder.crumbs === 'My drive/Docs/2026/Reports' && afterFolder.files.join() === 'a.txt,b.txt',
     JSON.stringify(afterFolder))
+  // Activity is a view of its own: there, then back to the open folder
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+  await page.locator('.activity li', { hasText: 'Folder Work/Reports moved to Docs/2026/Reports.' }).waitFor({ timeout: 2 * 60_000 })
+  await page.locator('.sidebar .tree-label[title="Docs/2026/Reports"]').click()
+  await fileRow('a.txt').waitFor({ timeout: 2 * 60_000 })
 
   // ── files: both selected → My drive refused (A.TXT) → Docs, one transaction
   for (const n of ['a.txt', 'b.txt']) await fileRow(n).locator('.td-check input').check()
-  await page.locator('.sel-bar').getByRole('button', { name: 'Move to…' }).click()
+  await page.locator('.selection-bar').getByRole('button', { name: 'Move to…' }).click()
   await picker.waitFor()
   const title = await picker.locator('h2').textContent()
   await opt('My drive').click()
   const fileClash = { title, error: await pickerError(), disabled: await moveHere.isDisabled() }
   check('files: a name already in the destination (other case) is refused',
-    fileClash.title === 'Move “2 files”' && fileClash.disabled && /already a file named “a\.txt” in My drive/.test(fileClash.error),
+    fileClash.title === 'Move “2 files”' && fileClash.disabled && /file named “a\.txt” already exists in My drive/.test(fileClash.error),
     JSON.stringify(fileClash))
   await opt('Docs').click()
   before = { txs, signs }
   await moveHere.click()
-  await page.locator('.activity li', { hasText: 'Moved 2 files to Docs' }).waitFor({ timeout: 10 * 60_000 })
   await picker.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.querySelectorAll('table .fname-btn').length === 0, null, { timeout: 2 * 60_000 })
+  // files move at once and are stored in the background: stored once Activity (a view of its own) says so
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+  await page.locator('.activity li', { hasText: 'Moved 2 files to Docs.' }).waitFor({ timeout: 10 * 60_000 })
   check('2 files moved with no wallet prompt; the folder they left is empty',
     txs === before.txs && signs === before.signs, `${txs - before.txs} tx, ${signs - before.signs} signatures`)
 
@@ -268,9 +279,9 @@ try {
   await page.waitForTimeout(300)
   const phoneRows = await page.evaluate(() => ({
     overflow: document.documentElement.scrollWidth - window.innerWidth,
-    actions: Math.max(...[...document.querySelectorAll('table .row-actions .btn')].map((b) => Math.round(b.getBoundingClientRect().right))),
+    actions: Math.max(...[...document.querySelectorAll('table .row-actions button')].map((b) => Math.round(b.getBoundingClientRect().right))),
   }))
-  await page.getByRole('button', { name: 'Folders and settings' }).click()
+  await page.locator('.nav-toggle').click()
   await page.waitForTimeout(400)
   await page.locator('.sidebar .tree-row').last().hover() // a row's buttons show while you point at it
   const drawer = await page.evaluate(() => {
@@ -290,7 +301,7 @@ try {
   await fileRow('a.txt').waitFor({ timeout: 5 * 60_000 })
   const tree = await page.$$eval('.sidebar .tree-label', (els) => els.map((e) => e.getAttribute('title')).sort())
   const docsFiles = await names()
-  await fileRow('a.txt').locator('.fname-btn').click()
+  await fileRow('a.txt').locator('.fname-btn').dblclick()
   await page.locator('.preview-text').waitFor({ timeout: 5 * 60_000 })
   const text = await page.textContent('.preview-text')
   await page.keyboard.press('Escape')
@@ -300,8 +311,9 @@ try {
 } catch (e) {
   check('run completed', false, e.message.split('\n').slice(0, 6).join(' | '))
   const q = await page.$$eval('.queue-item', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' '))).catch(() => [])
+  const busy = await page.$$eval('.progress-line.on', (els) => els.map((e) => e.getAttribute('aria-label'))).catch(() => [])
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click({ timeout: 5000 }).catch(() => {})
   const a = await page.$$eval('.activity li', (els) => els.slice(0, 15).map((e) => e.textContent)).catch(() => [])
-  const busy = await page.$$eval('.busy, .status-busy', (els) => els.map((e) => e.textContent)).catch(() => [])
   console.log('queue:\n  ' + q.join('\n  '))
   console.log('activity:\n  ' + a.join('\n  '))
   console.log('busy: ' + busy.join(' | '))

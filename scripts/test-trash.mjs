@@ -118,11 +118,11 @@ try {
   await page.reload()
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
   account = deriveStorageKey(hexToBytes(masterKeyHex))
 
-  await page.setInputFiles('.dropzone input[type=file]', NAMES.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name}\n`) })))
+  await page.setInputFiles('input.file-picker', NAMES.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name}\n`) })))
   await page.waitForFunction((names) => names.every((n) => [...document.querySelectorAll('table .fname-btn')].some((b) => b.textContent.includes(n))), NAMES, { timeout: 8 * 60_000, polling: 2000 })
   // the uploads' data hashes, from the drive's own listing on 0G (read here with its key)
   const mk = hexToBytes(masterKeyHex)
@@ -132,31 +132,31 @@ try {
   check('3 files uploaded and stored', NAMES.every((n) => hashOf[n] && stored.has(hashOf[n])), JSON.stringify(hashOf))
   // all three to trash
   await page.locator('table thead input[type=checkbox]').check()
-  await page.getByRole('button', { name: 'Trash selected' }).click()
-  await page.locator('.empty, .hero').first().waitFor({ timeout: 3 * 60_000 })
+  await page.locator('.selection-bar').getByRole('button', { name: 'Move to trash' }).click()
+  await page.locator('.empty-state').first().waitFor({ timeout: 3 * 60_000 })
   await page.locator('[data-guide="trash"]').click()
   await page.waitForFunction(() => document.querySelectorAll('table tbody tr').length === 3, null, { timeout: 60_000 })
 
   const view = await page.evaluate(() => ({
     note: document.querySelector('.trash-note')?.textContent ?? null,
     rows: [...document.querySelectorAll('table tbody tr')].map((r) => r.textContent),
-    empty: !!document.querySelector('.toolbar-actions .btn.danger') && [...document.querySelectorAll('.toolbar-actions button')].some((b) => b.textContent.trim() === 'Empty trash'),
+    empty: !!document.querySelector('.trash-actions .btn.danger') && [...document.querySelectorAll('.trash-actions button')].some((b) => b.textContent.trim() === 'Empty trash'),
   }))
-  check('Trash says files are deleted forever after 30 days', view.note === 'Files in trash are deleted forever after 30 days.', JSON.stringify(view.note))
+  check('Trash says files are permanently deleted after 30 days', view.note === 'Files in Trash are permanently deleted after 30 days.', JSON.stringify(view.note))
   check('each trashed file shows “30 days left”', view.rows.length === 3 && view.rows.every((t) => t.includes('30 days left')), JSON.stringify(view.rows))
   check('an “Empty trash” button', view.empty)
 
   // delete forever: one selected file
   await page.locator('table tbody tr', { hasText: 'one.txt' }).locator('input[type=checkbox]').check()
-  await page.locator('.sel-bar').getByRole('button', { name: 'Delete forever' }).click()
+  await page.locator('.selection-bar').getByRole('button', { name: 'Delete forever' }).click()
   await page.waitForFunction(() => document.querySelectorAll('table tbody tr').length === 2, null, { timeout: 3 * 60_000 })
-  check('“Delete forever” on a selection warns first, then removes it', /Delete 1 file forever\? It is deleted from 0G Storage/.test(dialogs.at(-1)?.text ?? ''), JSON.stringify(dialogs.at(-1)))
+  check('“Delete forever” on a selection warns first, then removes it', /Delete 1 file forever\? This file will be permanently deleted from 0G Storage/.test(dialogs.at(-1)?.text ?? ''), JSON.stringify(dialogs.at(-1)))
   check('…and its bytes are deleted from 0G', (await goneSoon([hashOf['one.txt']])).length === 0)
 
   // empty trash
   await page.getByRole('button', { name: 'Empty trash' }).click()
-  await page.locator('.empty', { hasText: 'Trash is empty.' }).waitFor({ timeout: 3 * 60_000 })
-  check('“Empty trash” warns first, then empties it', /Empty trash: delete 2 files forever\?/.test(dialogs.at(-1)?.text ?? ''), JSON.stringify(dialogs.at(-1)))
+  await page.locator('.empty-state', { hasText: 'Deleted files stay here for 30 days.' }).waitFor({ timeout: 3 * 60_000 })
+  check('“Empty trash” warns first, then empties it', /Empty trash\? All 2 files in Trash will be permanently deleted/.test(dialogs.at(-1)?.text ?? ''), JSON.stringify(dialogs.at(-1)))
 
   const left = await goneSoon([hashOf['two.txt'], hashOf['three.txt']])
   check('…and their bytes are deleted from 0G', left.length === 0, `${left.length} still stored`)
@@ -165,17 +165,17 @@ try {
   await page.waitForFunction((a) => !!localStorage.getItem('0gdrive:swept:' + a.toLowerCase()), wallet.address, { timeout: 90_000 })
   check('the leftover sweep ran after the drive opened', true)
 
-  // 390 px: the trash note fits
+  // 390 px: the empty trash's note fits (the auto-delete note shows only while the trash has files)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(400)
   const phone = await page.evaluate(() => ({
     note: (() => {
-      const r = document.querySelector('.trash-note')?.getBoundingClientRect()
+      const r = document.querySelector('.empty-state p')?.getBoundingClientRect()
       return r ? r.right <= 390 && r.left >= 0 : false
     })(),
     scroll: document.documentElement.scrollWidth - window.innerWidth,
   }))
-  check('390 px: the trash note fits, no horizontal scroll', phone.note && phone.scroll <= 0, JSON.stringify(phone))
+  check('390 px: the empty trash’s note fits, no horizontal scroll', phone.note && phone.scroll <= 0, JSON.stringify(phone))
 } catch (e) {
   check('run completed', false, e.message.split('\n').slice(0, 6).join(' | '))
 } finally {

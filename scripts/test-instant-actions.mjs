@@ -103,7 +103,8 @@ const dialogs = answerAsks(page, (q) => (q.prompt ? 'Docs' : true))
 const NAMES = ['a.txt', 'b.txt', 'c.txt', 'd.txt']
 const names = () => page.$$eval('table .fname-btn', (els) => els.map((e) => e.textContent.trim()).sort())
 const row = (name) => page.locator('table tbody tr', { has: page.locator('.fname-btn', { hasText: name }) })
-const toastText = () => page.locator('.toast .toast-text').textContent({ timeout: 2000 }).catch(() => null)
+// up to two toasts show (one of each kind): the newest is the last
+const toastText = () => page.locator('.toast .toast-text').last().textContent({ timeout: 2000 }).catch(() => null)
 const working = () => page.evaluate(() => document.querySelector('.progress-line')?.classList.contains('on') ?? false)
 /** until nothing is being stored (the queue empty and the drive loaded back) */
 const settled = () => page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 3 * 60_000, polling: 200 })
@@ -125,11 +126,11 @@ try {
   await page.reload()
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
   mk = hexToBytes(masterKeyHex)
 
-  await page.setInputFiles('.dropzone input[type=file]', NAMES.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name}\n`) })))
+  await page.setInputFiles('input.file-picker', NAMES.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(`${name}\n`) })))
   await page.waitForFunction((n) => n.every((x) => [...document.querySelectorAll('table .fname-btn')].some((b) => b.textContent.includes(x))), NAMES, { timeout: 8 * 60_000, polling: 1000 })
   await settled()
   step('4 files uploaded')
@@ -143,21 +144,25 @@ try {
     const look = () => (w.__sawWorking ||= document.querySelector('.progress-line')?.classList.contains('on') ?? false)
     new MutationObserver(look).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true })
   })
+  const trashRow = async (name) => {
+    await row(name).locator('.row-more-btn .more-btn').click()
+    await page.locator('.menu-anchor > .action-menu').getByRole('menuitem', { name: 'Move to trash' }).click()
+  }
   let t = Date.now()
-  await row('a.txt').getByRole('button', { name: 'Move to trash' }).click()
+  await trashRow('a.txt')
   await page.waitForFunction(() => ![...document.querySelectorAll('table .fname-btn')].some((b) => b.textContent.includes('a.txt')), null, { timeout: 5000, polling: 50 })
   const goneMs = Date.now() - t
   await page.waitForTimeout(400)
   const during = { working: (await working()) || (await page.evaluate(() => window.__sawWorking)), toast: await toastText(), undo: await page.locator('.toast').getByRole('button', { name: 'Undo' }).count() }
   check('trash asks nothing and the row goes at once (before it’s stored)', dialogs.length === asked && goneMs < 1000 && during.working, `${goneMs} ms, ${JSON.stringify(during)}`)
-  check('a toast says “a.txt moved to trash” with Undo', during.toast === 'a.txt moved to trash' && during.undo === 1, JSON.stringify(during))
+  check('a toast says “Moved a.txt to trash” with Undo', during.toast === 'Moved a.txt to trash' && during.undo === 1, JSON.stringify(during))
   t = Date.now()
   await settled()
   const s1 = await stored()
   check('…and it’s stored: in trash on 0G, the progress line gone', s1.trash.includes('a.txt') && !s1.root.includes('a.txt'), `${Date.now() - t} ms more, ${JSON.stringify(s1)}`)
 
   // ── Undo after it's stored: restored
-  await row('b.txt').getByRole('button', { name: 'Move to trash' }).click()
+  await trashRow('b.txt')
   await settled()
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
   await row('b.txt').waitFor({ timeout: 2000 })
@@ -167,19 +172,24 @@ try {
   check('…and on 0G it’s back in My drive, not in trash', s2.root.includes('b.txt') && !s2.trash.includes('b.txt'), JSON.stringify(s2))
 
   // ── Undo while it waits behind another change: dropped, never stored
-  await row('b.txt').getByRole('button', { name: 'Move to trash' }).click()
-  await row('c.txt').getByRole('button', { name: 'Move to trash' }).click()
+  await trashRow('b.txt')
+  await trashRow('c.txt')
   const second = await toastText()
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
   await row('c.txt').waitFor({ timeout: 2000 })
   await settled()
   const s3 = await stored()
+  // Activity is a view of its own
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+  await page.locator('.activity').waitFor({ timeout: 10_000 })
   const act = await page.$$eval('.activity li', (els) => els.map((e) => e.textContent))
+  await page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
   check('two trashes in a row; Undo on the one still waiting: never stored',
-    second === 'c.txt moved to trash' && s3.trash.includes('b.txt') && s3.root.includes('c.txt') && !act.some((a) => a.includes('c.txt moved to trash')),
+    second === 'Moved c.txt to trash' && s3.trash.includes('b.txt') && s3.root.includes('c.txt') && !act.some((a) => a.includes('c.txt moved to trash')),
     JSON.stringify({ second, s3 }))
 
   // ── rename: the dialog closes and the name shows at once
+  await row('c.txt').hover()
   await row('c.txt').getByRole('button', { name: 'Rename' }).click()
   await page.locator('.rename-modal input').fill('e.txt')
   t = Date.now()
@@ -192,9 +202,11 @@ try {
   await settled()
 
   // ── move: shown at once, stored in Docs
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await page.locator('.sidebar .tree-name', { hasText: /^Docs$/ }).waitFor({ timeout: 3 * 60_000 })
   await settled()
+  await row('e.txt').hover()
   await row('e.txt').getByRole('button', { name: 'Move to…' }).click()
   await page.locator('.move-modal').getByRole('option', { name: /^Docs/ }).click()
   t = Date.now()
@@ -208,41 +220,45 @@ try {
 
   // ── a change that fails: it comes back, with an error toast
   await page.route('**/v1/uploads', (r) => (r.request().method() === 'POST' ? r.abort() : r.continue()))
-  await row('d.txt').getByRole('button', { name: 'Move to trash' }).click()
+  await trashRow('d.txt')
   await page.locator('.toast.error').waitFor({ timeout: 2 * 60_000 })
   await row('d.txt').waitFor({ timeout: 5000 })
   const err = { text: await toastText(), details: await page.locator('.toast.error').getByRole('button', { name: 'Details' }).count() }
   check('a trash that fails: the row comes back, the toast says so in plain words with Details',
-    err.text === 'Couldn’t move d.txt to trash. Please try again.' && err.details === 1, JSON.stringify(err))
+    err.text === 'Could not move d.txt to trash.' && err.details === 1, JSON.stringify(err))
   await page.unroute('**/v1/uploads')
   await page.locator('.toast.error').getByRole('button', { name: 'Details' }).click()
   await page.waitForTimeout(800)
   const details = await page.evaluate(() => {
     const r = document.querySelector('.activity').getBoundingClientRect()
-    return { top: Math.round(r.top), inView: r.top < window.innerHeight && r.bottom > 0, says: document.querySelector('.activity li')?.textContent ?? '' }
+    const entry = document.querySelector('.activity li')
+    return { top: Math.round(r.top), inView: r.top < window.innerHeight && r.bottom > 0, says: entry?.textContent ?? '', why: entry?.querySelector('p.muted')?.textContent.trim() ?? '' }
   })
-  check('Details shows Activity, with what went wrong', details.inView && details.says.includes('Couldn’t move d.txt to trash:'), JSON.stringify(details))
+  check('Details shows Activity, with what went wrong', details.inView && details.says.includes('Could not move d.txt to trash.') && details.why !== '', JSON.stringify(details))
   await settled()
   const s5 = await stored()
   check('…and on 0G nothing changed', s5.root.includes('d.txt') && !s5.trash.includes('d.txt'), JSON.stringify(s5))
+  // Details opened the Activity view: back to the files
+  await page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
 
-  // ── 390 px: the toast fits with 16 px gutters, above the assistant button
+  // ── 390 px: the toast fits with 16 px gutters (a narrow row keeps its actions in a menu)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => window.scrollTo(0, 0))
-  await row('d.txt').getByRole('button', { name: 'Move to trash' }).click()
-  await page.locator('.toast').waitFor()
+  await row('d.txt').getByRole('button', { name: 'More actions for d.txt' }).click()
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click()
+  await page.locator('.toast', { hasText: 'Moved d.txt to trash' }).waitFor()
   await page.waitForTimeout(300)
   const phone = await page.evaluate(() => {
-    const r = document.querySelector('.toast').getBoundingClientRect()
-    const fab = document.querySelector('.assist-fab')?.getBoundingClientRect()
-    const btns = [...document.querySelectorAll('.toast button')].map((b) => Math.round(b.getBoundingClientRect().height))
+    const toast = [...document.querySelectorAll('.toast')].at(-1)
+    const r = toast.getBoundingClientRect()
+    const btns = [...toast.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().height))
     return {
       left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom),
-      fabTop: fab ? Math.round(fab.top) : null, btns, scroll: document.documentElement.scrollWidth - window.innerWidth,
+      btns, scroll: document.documentElement.scrollWidth - window.innerWidth,
     }
   })
-  check('390 px: the toast fits (16 px gutters), above the assistant button, ≥44 px buttons, no sideways scroll',
-    phone.left === 16 && phone.right === 374 && (phone.fabTop === null || phone.bottom <= phone.fabTop) && phone.btns.every((h) => h >= 44) && phone.scroll <= 0,
+  check('390 px: the toast fits (16 px gutters), inside the screen, ≥44 px buttons, no sideways scroll',
+    phone.left === 16 && phone.right === 374 && phone.bottom <= 844 && phone.btns.every((h) => h >= 44) && phone.scroll <= 0,
     JSON.stringify(phone))
   await settled()
 } catch (e) {

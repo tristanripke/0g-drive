@@ -152,15 +152,15 @@ try {
   await connectExtension(page)
   // setup: an email sign-in to 0G Storage, then 3 signatures
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
   step('drive created')
   const N = Number(process.env.N ?? 8)
   const files = []
   for (let i = 0; i < N; i++) files.push(await photo(i))
   step(`photos: ${files.map((f) => (f.buffer.length / 1e6).toFixed(1) + 'MB').join(' ')}`)
-  await page.setInputFiles('.dropzone input[type=file]', files)
-  await page.waitForFunction((n) => [...document.querySelectorAll('.queue-item')].filter((r) => /in your drive/.test(r.textContent) || r.classList.contains('q-error')).length >= n, N, { timeout: 15 * 60_000, polling: 2000 })
+  await page.setInputFiles('input.file-picker', files)
+  await page.waitForFunction((n) => [...document.querySelectorAll('.queue-item')].filter((r) => r.querySelector('.q-state.s-done') || r.classList.contains('q-error')).length >= n, N, { timeout: 15 * 60_000, polling: 2000 })
   step('uploaded')
   await page.waitForTimeout(5000)
   step('before reload: ' + JSON.stringify(await tiles()))

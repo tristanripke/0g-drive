@@ -3,21 +3,17 @@
 // key (the drive in the test account, 6
 // small uploads; files deleted at the end). Checks:
 // the Tags view (categories in the code) groups the files by topic (found by the on-device
-// model) and by type; a chip lists its files with their folder; files
+// model) in one table with a heading per tag, and a tag lists its files with their folder. Files
 // selected in a folder go into a new category of the user's (Add to
 // category), shown at once and stored in the drive; a file taken out of a
 // category, a category renamed and deleted, all with no wallet prompt; a
-// second device (a 390 px phone with touch) sees the user's category, with
-// chips that fit and scroll sideways; Suggest tags finds the papers on
+// second device (a 390 px phone with touch) sees the user's category, in
+// a table that fits. Suggest tags finds the papers on
 // LLM agents as a group (D37), named for agents: renamed and kept, it's a
 // category of the user's with them in it, stored, and isn't suggested again;
 // it grows (D38): a 4th agents paper uploaded later joins it by itself;
-// each file shows why it's there (D44: "Similar to its files" beside the 3
-// "Tagged by you", "Found in its text", "Found by its file name"; in full
-// at 390 px too); 3 vision papers uploaded later show as "1 new"
-// suggestion, sidebar and chip; a folder's "Group by tag" puts
-// its files in sections (list and grid), each file once, kept after a
-// reload.
+// 3 vision papers uploaded later show as "1 new"
+// suggestion, sidebar and Suggest tags button.
 //
 //   node scripts/test-categories-ui.mjs [http://localhost:5173]
 import { chromium } from 'playwright'
@@ -144,21 +140,27 @@ const VISION = ['diffusion-images.txt', 'object-detection.txt', 'vision-transfor
 const ALL = [...names, ...Object.keys(LATER)]
 const uploadLater = async (list) => {
   await page.locator('.sidebar .nav-item', { hasText: 'My Drive' }).click()
-  await page.setInputFiles('.dropzone input[type=file]', list.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(LATER[name]) })))
+  await page.setInputFiles('input.file-picker', list.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(LATER[name]) })))
   await page.waitForFunction((n) => n.every((x) => [...document.querySelectorAll('table tbody tr')].some((r) => r.textContent.includes(x))), list, { timeout: 5 * 60_000, polling: 500 })
   await settled(page)
 }
 const row = (p, name) => p.locator('table tbody tr', { hasText: name }).first()
 const settled = (p) => p.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 3 * 60_000, polling: 200 })
-const chips = (p, group) =>
-  p.$$eval(`.categories .cat-group`, (gs, group) => {
-    const g = gs.find((x) => x.querySelector('.cat-group-title')?.textContent === group)
-    return g ? [...g.querySelectorAll('.chip:not(.chip-new)')].map((c) => `${c.querySelector('.chip-name').textContent} ${c.querySelector('.chip-count')?.textContent ?? ''}`.trim()) : []
-  }, group)
-const chip = (p, name) => p.locator('.categories .chip', { has: p.locator('.chip-name', { hasText: new RegExp(`^${name}$`) }) })
-const listed = (p) => p.$$eval('.cat-files .result .fname-btn', (els) => els.map((e) => e.textContent.trim()).sort())
-/** each listed file's reason for being in the category shown, as the row says it */
-const reasons = (p) => p.$$eval('.cat-files .result', (rows) => Object.fromEntries(rows.map((r) => [r.querySelector('.fname-btn').textContent.trim(), r.querySelector('.cat-why')?.textContent.replace(/^·\s*/, '') ?? null])))
+/** a tag's group in the Tags table (its heading row and its file rows) */
+const tagGroup = (p, name) => p.locator('.categories .tag-group', { has: p.locator('h2', { hasText: new RegExp(`^${name}$`) }) })
+const tagHeading = (p, name) => p.locator('.categories .tag-group h2', { hasText: new RegExp(`^${name}$`) })
+/** the files a tag's group lists, sorted */
+const listed = (p, name) =>
+  p.$$eval('.categories .tag-group', (gs, name) => {
+    const g = gs.find((x) => x.querySelector('h2')?.textContent === name)
+    return g ? [...g.querySelectorAll('.fname-btn')].map((e) => e.textContent.trim()).sort() : []
+  }, name)
+/** wait until a tag's group lists `n` files */
+const tagCount = (p, name, n, timeout) =>
+  p.waitForFunction(([name, n]) => [...document.querySelectorAll('.categories .tag-group')].find((g) => g.querySelector('h2')?.textContent === name)?.querySelectorAll('.fname-btn').length === n, [name, n], { timeout, polling: 200 })
+const suggestBtn = (p) => p.locator('.action-bar').getByRole('button', { name: /^Suggest tags/ })
+/** Suggest tags is disabled while it looks */
+const suggestDone = (p) => p.waitForFunction(() => !document.querySelector('.action-bar .view-actions .suggest-btn[aria-busy="true"]'), null, { timeout: 60_000 })
 const toast = (p) => p.locator('.toast .toast-text').textContent({ timeout: 3000 }).catch(() => null)
 let mk = null
 let masterKeyHex = null
@@ -168,42 +170,29 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
   mk = hexToBytes(masterKeyHex)
-  await page.setInputFiles('.dropzone input[type=file]', names.map((name) => ({ name, mimeType: name.endsWith('.xlsx') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/plain', buffer: Buffer.from(FILES[name]) })))
+  await page.setInputFiles('input.file-picker', names.map((name) => ({ name, mimeType: name.endsWith('.xlsx') ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/plain', buffer: Buffer.from(FILES[name]) })))
   await page.waitForFunction((n) => document.querySelectorAll('table tbody tr').length >= n, names.length, { timeout: 8 * 60_000, polling: 1000 })
   await settled(page)
   step('6 files uploaded')
 
   // ── the Categories view: topics (once the model has indexed them) and types
   await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).click()
-  await page.waitForFunction(() => [...document.querySelectorAll('.categories .chip-name')].some((c) => c.textContent === 'Travel'), null, { timeout: 10 * 60_000, polling: 1000 })
+  await tagHeading(page, 'Travel').waitFor({ timeout: 10 * 60_000 })
   await page.waitForTimeout(3000) // the rest of the files indexed
-  const topics = await chips(page, 'Auto tags')
-  const types = await chips(page, 'File types')
   // budget.xlsx has no text read (not a real spreadsheet): its name puts it in Finance
   // the files known for sure, by name (a short paper's abstract may also land in a topic: see D35's limits)
-  const inTopic = async (topic) => {
-    await chip(page, topic).click()
-    const got = await listed(page)
-    await chip(page, topic).click()
-    return got
-  }
   const want = { Finance: ['budget.xlsx', 'invoice-031.txt'], 'Contracts & legal': ['lease.txt'], Recipes: ['carbonara.md'], Travel: ['trip-notes.txt'], 'Research papers': ['consensus-whitepaper.txt'] }
   const gotTopics = {}
-  for (const topic of Object.keys(want)) gotTopics[topic] = await inTopic(topic)
+  for (const topic of Object.keys(want)) gotTopics[topic] = await listed(page, topic)
   check('Categories: the files by topic — the invoice and budget.xlsx in Finance, the lease in Contracts & legal, the recipe, the trip, the whitepaper in Research papers',
     Object.entries(want).every(([topic, files]) => files.every((f) => gotTopics[topic].includes(f))) && JSON.stringify(gotTopics.Finance) === JSON.stringify(want.Finance),
     JSON.stringify(gotTopics))
-  check('…and by type: Documents 10, Spreadsheets 1', types.includes('Documents 10') && types.includes('Spreadsheets 1'), JSON.stringify(types))
-  await chip(page, 'Finance').click()
-  const fin = await listed(page)
-  const folderLink = await page.locator('.cat-files .result-folder').first().textContent()
+  const fin = await listed(page, 'Finance')
+  const folderLink = await tagGroup(page, 'Finance').locator('.result-folder').first().textContent()
   check('a chip lists its files, with the folder each is in', JSON.stringify(fin) === JSON.stringify(['budget.xlsx', 'invoice-031.txt']) && folderLink === 'My drive', JSON.stringify({ fin, folderLink }))
-  const finWhy = await reasons(page)
-  check('…and why each is there: the invoice “Found in its text”, budget.xlsx (no text read) “Found by its file name”',
-    finWhy['invoice-031.txt'] === 'Found in its text' && finWhy['budget.xlsx'] === 'Found by its file name', JSON.stringify(finWhy))
 
   // ── Add to category: a new category of the user's, from a selection
   const before = { ...prompts }
@@ -212,90 +201,82 @@ try {
   await row(page, 'consensus-whitepaper.txt').locator('input[type=checkbox]').check()
   await page.getByRole('button', { name: 'Add tag' }).click()
   await page.locator('.categorize-modal input').fill('Shortlist')
+  await page.locator('.categorize-modal [role="option"]', { hasText: 'Create tag “Shortlist”' }).click()
   let t = Date.now()
-  await page.locator('.categorize-modal').getByRole('button', { name: 'Create & add' }).click()
+  await page.locator('.categorize-modal').getByRole('button', { name: 'Apply' }).click()
   const added = await toast(page)
   await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).click()
-  await chip(page, 'Shortlist').waitFor({ timeout: 2000 })
+  await tagHeading(page, 'Shortlist').waitFor({ timeout: 2000 })
   const shownMs = Date.now() - t
-  const own = await chips(page, 'Your tags')
-  check('Add tag → a new tag: “Tagged with Shortlist”, its chip shown at once with both files', added === 'Tagged with Shortlist' && own.includes('Shortlist 2') && shownMs < 2000, `${shownMs} ms, ${JSON.stringify({ added, own })}`)
+  const own = await listed(page, 'Shortlist')
+  check('Add tag → a new tag: “Tagged 2 files with Shortlist”, its group shown at once with both files', added === 'Tagged 2 files with Shortlist' && JSON.stringify(own) === JSON.stringify(['consensus-whitepaper.txt', 'lease.txt']) && shownMs < 2000, `${shownMs} ms, ${JSON.stringify({ added, own })}`)
   await settled(page)
   let s = await stored()
   check('…stored in the drive: the category and both files put in it', s?.own.length === 1 && s.own[0].name === 'Shortlist' && s.pins.filter((p) => p.in).length === 2, JSON.stringify(s))
 
-  // ── taken out by hand (a category made from the dialog is the one shown)
-  if ((await chip(page, 'Shortlist').getAttribute('aria-pressed')) !== 'true') await chip(page, 'Shortlist').click()
-  await page.locator('.cat-files .result', { hasText: 'lease.txt' }).getByRole('button', { name: 'Remove the Shortlist tag' }).click()
-  await page.waitForFunction(() => document.querySelectorAll('.cat-files .result').length === 1, null, { timeout: 2000 })
-  check('a file taken out leaves the list at once', JSON.stringify(await listed(page)) === JSON.stringify(['consensus-whitepaper.txt']))
-  check('…the one left: “Tagged by you”', (await reasons(page))['consensus-whitepaper.txt'] === 'Tagged by you', JSON.stringify(await reasons(page)))
-  await chip(page, 'Finance').click()
-  await page.locator('.cat-files .result', { hasText: 'invoice-031.txt' }).getByRole('button', { name: 'Remove the Finance tag' }).click()
-  await page.waitForFunction(() => document.querySelectorAll('.cat-files .result').length === 1, null, { timeout: 2000 }).catch(() => undefined)
-  check('a file taken out of a topic leaves it', (await chips(page, 'Auto tags')).includes('Finance 1'), JSON.stringify(await chips(page, 'Auto tags')))
+  // ── taken out by hand (each tag's files show in its own group of the table)
+  await tagGroup(page, 'Shortlist').locator('tr', { hasText: 'lease.txt' }).getByRole('button', { name: 'Remove the Shortlist tag' }).click()
+  await tagCount(page, 'Shortlist', 1, 2000)
+  check('a file taken out leaves the list at once', JSON.stringify(await listed(page, 'Shortlist')) === JSON.stringify(['consensus-whitepaper.txt']))
+  await tagGroup(page, 'Finance').locator('tr', { hasText: 'invoice-031.txt' }).getByRole('button', { name: 'Remove the Finance tag' }).click()
+  await tagCount(page, 'Finance', 1, 2000).catch(() => undefined)
+  check('a file taken out of a topic leaves it', (await listed(page, 'Finance')).length === 1, JSON.stringify(await listed(page, 'Finance')))
   await settled(page)
   s = await stored()
   const out = s?.pins.filter((p) => !p.in).map((p) => p.cat).sort()
   check('…stored: taken out of Shortlist and Finance', JSON.stringify(out) === JSON.stringify([s.own[0].id, 'topic:finance'].sort()), JSON.stringify(s?.pins))
 
   // ── Suggest tags: the agents papers, named for agents; renamed and kept
-  await page.locator('.categories .chip', { hasText: 'Suggest tags' }).click()
-  await page.locator('.cat-suggest').waitFor({ timeout: 60_000 })
-  await page.waitForFunction(() => !document.querySelector('.categories .chip:disabled'), null, { timeout: 60_000 })
-  const cards = await page.$$eval('.cat-suggest-card', (cs) => cs.map((c) => ({ name: c.querySelector('input').value, files: c.querySelector('.cat-suggest-files').textContent })))
-  const agentsCard = cards.find((c) => AGENTS.every((n) => c.files.includes(n)))
+  await suggestBtn(page).click()
+  await page.locator('.suggest-panel').waitFor({ timeout: 60_000 })
+  await suggestDone(page)
+  const firstTagName = await page.locator('#suggest-tag-name').inputValue()
+  const firstTagFiles = await page.locator('.suggest-files').textContent()
   check('Suggest tags: the LLM agents papers are a suggested group, named for agents',
-    !!agentsCard && /agent/i.test(agentsCard.name) && !/invoice|lease|carbonara|trip/.test(agentsCard.files), JSON.stringify(cards))
-  const card = page.locator('.cat-suggest-card', { hasText: 'agent-memory.txt' })
-  await card.locator('input').fill('AI agents')
+    AGENTS.every((n) => (firstTagFiles ?? '').includes(n)) && /agent/i.test(firstTagName) && !/invoice|lease|carbonara|trip/.test(firstTagFiles ?? ''), JSON.stringify({ firstTagName, firstTagFiles }))
+  await page.locator('#suggest-tag-name').fill('AI agents')
   const keptBefore = { ...prompts }
   t = Date.now()
-  await card.getByRole('button', { name: 'Keep' }).click()
-  await chip(page, 'AI agents').waitFor({ timeout: 2000 })
+  await page.locator('.suggest-panel').getByRole('button', { name: 'Keep' }).click()
+  await tagHeading(page, 'AI agents').waitFor({ timeout: 2000 })
   const keptMs = Date.now() - t
-  const keptList = await listed(page)
+  const keptList = await listed(page, 'AI agents')
   check('Keep: a category of the user’s, shown at once with the 3 papers, the card gone',
-    JSON.stringify(keptList) === JSON.stringify(AGENTS) && keptMs < 2000 && (await page.locator('.cat-suggest-card', { hasText: 'agent-memory.txt' }).count()) === 0,
+    JSON.stringify(keptList) === JSON.stringify(AGENTS) && keptMs < 2000 && (await page.locator('.suggest-files', { hasText: 'agent-memory.txt' }).count()) === 0,
     `${keptMs} ms, ${JSON.stringify(keptList)}`)
   await settled(page)
   s = await stored()
   const kept = s?.own.find((o) => o.name === 'AI agents')
   check('…stored: the category and its 3 files put in it, no wallet prompt',
     !!kept && s.pins.filter((p) => p.cat === kept.id && p.in).length === 3 && prompts.tx === keptBefore.tx && prompts.sign === keptBefore.sign, JSON.stringify(s))
-  await page.locator('.categories .chip', { hasText: 'Suggest tags' }).click()
-  await page.waitForFunction(() => !document.querySelector('.categories .chip:disabled'), null, { timeout: 60_000 })
+  await suggestBtn(page).click()
+  await suggestDone(page)
   await page.waitForTimeout(300)
-  const again = await page.$$eval('.cat-suggest-card', (cs) => cs.map((c) => c.querySelector('.cat-suggest-files').textContent))
+  const again = await page.$$eval('.suggest-files', (cs) => cs.map((c) => c.textContent))
   check('…and isn’t suggested again', !again.some((f) => AGENTS.every((n) => f.includes(n))), JSON.stringify(again))
   await page.getByRole('button', { name: 'Close suggestions' }).click()
 
   // ── a kept category grows (D38): a new agents paper joins it, not put in by hand
   await uploadLater(['agent-benchmark.txt'])
   await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).click()
-  const grew = await page.waitForFunction(() => [...document.querySelectorAll('.categories .chip')].some((c) => c.querySelector('.chip-name')?.textContent === 'AI agents' && c.querySelector('.chip-count')?.textContent === '4'), null, { timeout: 60_000, polling: 500 }).then(() => true, () => false)
-  await chip(page, 'AI agents').click().catch(() => undefined)
-  if ((await chip(page, 'AI agents').getAttribute('aria-pressed')) !== 'true') await chip(page, 'AI agents').click()
-  const grown = await listed(page)
+  const grew = await tagCount(page, 'AI agents', 4, 60_000).then(() => true, () => false)
+  const grown = await listed(page, 'AI agents')
   s = await stored()
   const keptId = s.own.find((o) => o.name === 'AI agents')?.id
   check('a kept category grows: a new agents paper joins “AI agents” by itself (not put in by hand)',
     grew && grown.includes('agent-benchmark.txt') && s.own.find((o) => o.id === keptId)?.grow === true && s.pins.filter((p) => p.cat === keptId).length === 3,
     JSON.stringify({ grown, pins: s.pins.filter((p) => p.cat === keptId).length }))
-  const grownWhy = await reasons(page)
-  check('…shown as “Similar to its files”; the 3 kept with the suggestion “Tagged by you”',
-    grownWhy['agent-benchmark.txt'] === 'Similar to its files' && Object.entries(grownWhy).filter(([, r]) => r === 'Tagged by you').length === 3, JSON.stringify(grownWhy))
 
   // ── new suggestions after uploads: 3 vision papers, a new subject
   await uploadLater(VISION)
   const badge = await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).locator('.nav-fresh').textContent({ timeout: 60_000 }).catch(() => null)
   check('after uploads, the sidebar says there are new suggested categories', badge === '1 new', String(badge))
   await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).click()
-  const chipSays = await page.locator('.categories .chip', { hasText: 'Suggest tags' }).textContent()
-  await page.locator('.categories .chip', { hasText: 'Suggest tags' }).click()
-  await page.locator('.cat-suggest').waitFor({ timeout: 60_000 })
-  await page.waitForFunction(() => !document.querySelector('.categories .chip:disabled'), null, { timeout: 60_000 })
-  const visionCard = await page.$$eval('.cat-suggest-card .cat-suggest-files', (cs) => cs.map((c) => c.textContent))
+  const chipSays = await suggestBtn(page).textContent()
+  await suggestBtn(page).click()
+  await page.locator('.suggest-panel').waitFor({ timeout: 60_000 })
+  await suggestDone(page)
+  const visionCard = await page.$$eval('.suggest-files', (cs) => cs.map((c) => c.textContent))
   const cleared = await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).locator('.nav-fresh').count()
   check('…the chip too; looking shows the vision papers as a group, and the count goes',
     /1 new/.test(chipSays) && visionCard.some((f) => VISION.every((n) => f.includes(n))) && cleared === 0, JSON.stringify({ chipSays, visionCard, cleared }))
@@ -310,20 +291,19 @@ try {
   await pp.goto(base)
   await connectExtension(pp)
   await signInByEmail(pp)
-  await pp.getByRole('button', { name: 'Restore my drive' }).tap({ timeout: 2 * 60_000 })
+  await pp.getByRole('button', { name: 'Open my drive' }).tap({ timeout: 2 * 60_000 })
   await pp.locator('.nav-toggle').waitFor({ timeout: 5 * 60_000 })
   await pp.locator('.nav-toggle').tap()
   await pp.locator('.sidebar .nav-item', { hasText: 'Tags' }).tap()
-  await chip(pp, 'Shortlist').waitFor({ timeout: 60_000 })
+  await tagHeading(pp, 'Shortlist').waitFor({ timeout: 60_000 })
   const fit = await pp.evaluate(() => {
-    const rows = [...document.querySelectorAll('.categories .chips')].map((c) => ({ w: c.clientWidth, sw: c.scrollWidth, wrap: getComputedStyle(c).flexWrap }))
-    const hs = [...document.querySelectorAll('.categories .chip')].map((c) => Math.round(c.getBoundingClientRect().height))
     const r = document.querySelector('.categories').getBoundingClientRect()
-    return { rows, minH: Math.min(...hs), left: Math.round(r.left), right: Math.round(r.right), scroll: document.documentElement.scrollWidth - window.innerWidth }
+    const h = [...document.querySelectorAll('.categories .tag-group h2')].find((x) => x.textContent === 'Shortlist').getBoundingClientRect()
+    return { left: Math.round(r.left), right: Math.round(r.right), headLeft: Math.round(h.left), headRight: Math.round(h.right), scroll: document.documentElement.scrollWidth - window.innerWidth }
   })
-  // (smart search starts off on phones: the user's category and types here, no topics)
-  check('another device (390 px phone) sees the user’s category; chips ≥44 px in rows that scroll sideways within the page, no page sideways scroll',
-    fit.minH >= 44 && fit.rows.every((r) => r.wrap === 'nowrap' && r.w <= fit.right - fit.left) && fit.left >= 12 && fit.right <= 378 && fit.scroll <= 0, JSON.stringify(fit))
+  // (smart search starts off on phones: the user's category here, no topics)
+  check('another device (390 px phone) sees the user’s category, its heading inside the screen, no page sideways scroll',
+    fit.left >= 0 && fit.right <= 390 && fit.headLeft >= 0 && fit.headRight <= 390 && fit.scroll <= 0, JSON.stringify(fit))
   // Add to category on the phone: the selection bar's button and the dialog fit
   await pp.locator('.nav-toggle').tap()
   await pp.locator('.sidebar .nav-item', { hasText: 'My Drive' }).tap()
@@ -343,15 +323,15 @@ try {
   // ── rename and delete the user's category
   await page.reload()
   await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).click({ timeout: 5 * 60_000 })
-  await chip(page, 'Shortlist').click()
+  await tagHeading(page, 'Shortlist').waitFor({ timeout: 5 * 60_000 })
   nextAnswer = 'Picked'
-  await page.locator('.cat-own-actions').getByRole('button', { name: 'Rename' }).click()
-  await chip(page, 'Picked').waitFor({ timeout: 5000 })
+  await tagGroup(page, 'Shortlist').locator('.tag-group-acts').getByRole('button', { name: 'Rename' }).click()
+  await tagHeading(page, 'Picked').waitFor({ timeout: 5000 })
   check('rename: the chip shows the new name at once', (await toast(page)) === 'Renamed to Picked')
   await settled(page)
   nextAnswer = true
-  await page.locator('.cat-own-actions').getByRole('button', { name: 'Delete' }).click()
-  await page.waitForFunction(() => ![...document.querySelectorAll('.categories .chip-own .chip-name')].some((c) => c.textContent === 'Picked'), null, { timeout: 5000 })
+  await tagGroup(page, 'Picked').locator('.tag-group-acts').getByRole('button', { name: 'Delete' }).click()
+  await tagHeading(page, 'Picked').waitFor({ state: 'detached', timeout: 5000 })
   await settled(page)
   s = await stored()
   check('delete: the category and its pins go (the others stay)',
@@ -359,56 +339,35 @@ try {
     JSON.stringify(s))
   check('none of it asked the wallet (the phone’s restore aside)', prompts.tx - phoneUsed.tx === before.tx && prompts.sign - phoneUsed.sign === before.sign, JSON.stringify({ before, after: prompts, phoneUsed }))
 
-  // ── a folder grouped by category: sections, each file once; kept after a reload
-  await page.locator('.sidebar .nav-item', { hasText: 'My Drive' }).click()
-  await page.locator('.group-toggle input').check()
-  const topicSections = () => page.waitForFunction(() => [...document.querySelectorAll('.group-row th, .group-title')].some((h) => h.textContent.startsWith('Recipes')), null, { timeout: 5 * 60_000, polling: 500 })
-  await topicSections()
-  const groups = async () => page.$$eval('tbody.group-body', (bs) => bs.map((b) => ({ name: b.querySelector('.group-row th').childNodes[0].textContent.trim(), rows: b.querySelectorAll('tr:not(.group-row)').length })))
-  let g = await groups()
-  const total = g.reduce((n, x) => n + x.rows, 0)
-  check('Group by tag: the folder in sections, each file once', g.length >= 4 && total === ALL.length && g.some((x) => x.name === 'Recipes'), JSON.stringify(g))
-  const inDocs = await page.$$eval('tbody.group-body', (bs) => bs.filter((b) => b.querySelector('.group-row th').textContent.startsWith('Documents')).flatMap((b) => [...b.querySelectorAll('tr:not(.group-row)')].map((r) => r.textContent)))
-  check('…the file taken out of Finance is under its type instead', inDocs.some((r) => r.includes('invoice-031.txt')), JSON.stringify(g))
-  await page.reload()
-  await page.locator('tbody.group-body').first().waitFor({ timeout: 5 * 60_000 })
-  check('…kept after a reload (by type until the model is ready)', await page.locator('.group-toggle input').isChecked())
-  await topicSections()
-  await page.getByRole('button', { name: 'Grid view' }).click()
-  const grid = await page.$$eval('.grid-sections .group-sec', (ss) => ss.map((x) => x.querySelectorAll('.tile').length))
-  check('…and in the grid: sections of tiles', grid.length === g.length && grid.reduce((a, b) => a + b, 0) === ALL.length, JSON.stringify(grid))
-
-  // ── 390 px with topics: their row scrolls sideways, the page doesn't
+  // ── 390 px with topics: the table fits, the page doesn't scroll sideways
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('.nav-toggle').click()
   await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).click()
-  await chip(page, 'Recipes').waitFor({ timeout: 60_000 })
+  await tagHeading(page, 'Recipes').waitFor({ timeout: 60_000 })
   const row390 = await page.evaluate(() => {
-    const g = [...document.querySelectorAll('.categories .cat-group')].find((x) => x.querySelector('.cat-group-title')?.textContent === 'Auto tags')
-    const c = g.querySelector('.chips')
-    return { w: c.clientWidth, sw: c.scrollWidth, scroll: document.documentElement.scrollWidth - window.innerWidth }
+    const h = [...document.querySelectorAll('.categories .tag-group h2')].find((x) => x.textContent === 'Recipes').getBoundingClientRect()
+    return { headRight: Math.round(h.right), scroll: document.documentElement.scrollWidth - window.innerWidth }
   })
-  check('390 px: the Auto tags row scrolls sideways; the page doesn’t', row390.sw > row390.w && row390.scroll <= 0, JSON.stringify(row390))
-  // the reason beside each file shows in full on a phone, inside its row; the folder gives way first
-  await chip(page, 'AI agents').click()
-  if ((await chip(page, 'AI agents').getAttribute('aria-pressed')) !== 'true') await chip(page, 'AI agents').click()
-  const why390 = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll('.cat-files .result')]
+  check('390 px: the Auto tags headings show inside the screen, and the page doesn’t scroll sideways', row390.headRight <= 390 && row390.scroll <= 0, JSON.stringify(row390))
+  // each file row of a tag shows on a phone, its name and folder inside the screen
+  const rows390 = await page.evaluate(() => {
+    const g = [...document.querySelectorAll('.categories .tag-group')].find((x) => x.querySelector('h2')?.textContent === 'AI agents')
+    const rows = [...g.querySelectorAll('tr:has(.fname-btn)')]
     return {
       n: rows.length,
-      shown: rows.filter((r) => { const w = r.querySelector('.cat-why'); const m = r.querySelector('.cat-meta').getBoundingClientRect(); const b = w?.getBoundingClientRect(); return b && b.width > 0 && w.scrollWidth <= w.clientWidth + 1 && b.right <= m.right + 1 && b.right <= 390 }).length,
+      shown: rows.filter((r) => { const b = r.querySelector('.fname-btn').getBoundingClientRect(); const f = r.querySelector('.result-folder').getBoundingClientRect(); return b.width > 0 && b.right <= 390 && f.width > 0 && f.right <= 390 }).length,
       scroll: document.documentElement.scrollWidth - window.innerWidth,
     }
   })
-  check('390 px: each file’s reason shows in full inside its row; no sideways scroll', why390.n >= 4 && why390.shown === why390.n && why390.scroll <= 0, JSON.stringify(why390))
-  await page.locator('.categories .chip', { hasText: 'Suggest tags' }).click()
-  await page.locator('.cat-suggest').waitFor({ timeout: 60_000 })
-  await page.waitForFunction(() => !document.querySelector('.categories .chip:disabled'), null, { timeout: 60_000 })
+  check('390 px: each file row of a tag shows its name and folder inside the screen, with no sideways scroll', rows390.n >= 4 && rows390.shown === rows390.n && rows390.scroll <= 0, JSON.stringify(rows390))
+  await suggestBtn(page).click()
+  await page.locator('.suggest-panel').waitFor({ timeout: 60_000 })
+  await suggestDone(page)
   const sug390 = await page.evaluate(() => {
-    const els = [...document.querySelectorAll('.cat-suggest, .cat-suggest-card, .cat-suggest button, .cat-suggest input')].map((e) => e.getBoundingClientRect())
-    return { minLeft: Math.round(Math.min(...els.map((r) => r.left))), maxRight: Math.round(Math.max(...els.map((r) => r.right))), n: document.querySelectorAll('.cat-suggest-card').length, scroll: document.documentElement.scrollWidth - window.innerWidth }
+    const els = [...document.querySelectorAll('.suggest-panel, .suggest-tag, .suggest-panel button, .suggest-panel input')].map((e) => e.getBoundingClientRect())
+    return { minLeft: Math.round(Math.min(...els.map((r) => r.left))), maxRight: Math.round(Math.max(...els.map((r) => r.right))), n: document.querySelectorAll('.suggest-tag').length, scroll: document.documentElement.scrollWidth - window.innerWidth }
   })
-  check('390 px: the suggestions fit (cards, names, buttons), no sideways scroll', sug390.minLeft >= 12 && sug390.maxRight <= 378 && sug390.scroll <= 0, JSON.stringify(sug390))
+  check('390 px: the suggestions drawer fits full width (tags, names, buttons), no sideways scroll', sug390.minLeft >= 0 && sug390.maxRight <= 390 && sug390.scroll <= 0, JSON.stringify(sug390))
 } catch (e) {
   check('run completed', false, e.message.split('\n').slice(0, 6).join(' | '))
 } finally {

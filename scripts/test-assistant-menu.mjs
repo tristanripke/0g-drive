@@ -53,7 +53,7 @@ async function run(engine, label, viewport) {
     await frame.getByRole('button', { name: 'Save key' }).click()
     await frame.locator('textarea').waitFor({ timeout: 30_000 })
 
-    const dots = frame.getByRole('button', { name: 'Assistant settings' })
+    const dots = frame.getByRole('button', { name: 'Assistant menu' })
     const menu = frame.locator('.menu')
     const isOpen = async () => {
       await page.waitForTimeout(300)
@@ -86,7 +86,7 @@ async function run(engine, label, viewport) {
 
     await tap(dots)
     const tab = context.waitForEvent('page', { timeout: 10_000 }).catch(() => null)
-    await tap(frame.getByRole('menuitem', { name: /Balance & usage/ }))
+    await tap(frame.getByRole('menuitem', { name: /Balance and usage/ }))
     const opened = await tab
     check(`${label}: “Balance & usage ↗” opens the dashboard and closes the menu`, opened !== null && !(await isOpen()), opened?.url())
     await opened?.close()
@@ -96,7 +96,7 @@ async function run(engine, label, viewport) {
     check(`${label}: Escape still closes it, the panel stays`, !(await isOpen()) && (await panelOpen()))
 
     await tap(dots)
-    await tap(frame.getByRole('menuitem', { name: 'Forget API key' }))
+    await tap(frame.getByRole('menuitem', { name: 'Remove API key' }))
     await frame.locator('input[type=password]').waitFor({ timeout: 10_000 }).catch(() => {})
     check(`${label}: a click in the menu still works (Forget API key)`, (await frame.locator('input[type=password]').count()) === 1 && !(await isOpen()))
   } catch (e) {

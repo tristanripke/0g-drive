@@ -2,7 +2,7 @@
 // injected wallet backed by a FRESH key.
 // Uploads a.txt, b.txt and notes.txt, then drops files whose names are taken:
 //   asked first: a name field per file, filled with "name (1).ext"; Cancel /
-//   Skip / Replace / Upload with these names (no Replace for a name only
+//   Skip / Replace / Keep both (no Replace for a name only
 //   repeated within the drop)
 //   a typed name: taken, empty, with "/" or given twice is refused
 //   upload with a typed name; with the suggestion; Replace → old b.txt to
@@ -110,7 +110,7 @@ const names = () => page.$$eval('table .fname-btn', (els) => els.map((e) => e.te
 const row = (name) => page.locator('table tr', { has: page.locator('.fname-btn', { hasText: new RegExp(`^${name.replace(/[.()]/g, '\\$&')}$`) }) })
 const dialog = page.locator('.dup-modal')
 const file = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
-const drop = (files) => page.setInputFiles('.dropzone input[type=file]', files)
+const drop = (files) => page.setInputFiles('input.file-picker', files)
 const waitNames = (want) =>
   page.waitForFunction(
     (want) => JSON.stringify([...document.querySelectorAll('table .fname-btn')].map((e) => e.textContent.trim()).sort()) === JSON.stringify(want),
@@ -118,22 +118,26 @@ const waitNames = (want) =>
     { timeout: 8 * 60_000, polling: 1000 }
   )
 const preview = async (name) => {
-  await row(name).locator('.fname-btn').click()
+  await row(name).locator('.fname-btn').dblclick()
   await page.locator('.preview-text').waitFor({ timeout: 5 * 60_000 })
   const t = await page.textContent('.preview-text')
   await page.keyboard.press('Escape')
   return t
 }
 const buttons = () => dialog.locator('.modal-actions button').allTextContents()
-const field = (name) => dialog.getByRole('textbox', { name: `New name for ${name}` })
-const uploadBtn = () => dialog.getByRole('button', { name: 'Upload with these names' })
+// one file asked about: its field is "New name". Several: "New name for <file>"
+const field = (name) => dialog.getByRole('textbox', { name: `New name for ${name}`, exact: true }).or(dialog.getByRole('textbox', { name: 'New name', exact: true }))
+const uploadBtn = () => dialog.getByRole('button', { name: 'Keep both' })
 const problemsShown = () => dialog.locator('.error-text').allTextContents()
+// Activity is a view of its own
+const activity = () => page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+const myDrive = () => page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
 
 try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
   await drop([file('a.txt', 'A1'), file('b.txt', 'B1'), file('notes.txt', 'N1')])
   await waitNames(['a.txt', 'b.txt', 'notes.txt'])
   step('a.txt, b.txt, notes.txt uploaded')
@@ -149,9 +153,9 @@ try {
   const suggested = await field('A.txt').inputValue()
   const selected = await field('A.txt').evaluate((i) => i.value.slice(i.selectionStart, i.selectionEnd))
   check(
-    'a taken name asks first: a name field with "A (1).txt" (name part selected); Cancel / Skip / Replace / Upload with these names',
+    'a taken name asks first: a name field with "A (1).txt" (name part selected); Cancel / Skip / Replace / Keep both',
     h1.includes('A.txt') && suggested === 'A (1).txt' && selected === 'A (1)' &&
-      JSON.stringify(b1) === JSON.stringify(['Cancel', 'Skip', 'Replace', 'Upload with these names']),
+      JSON.stringify(b1) === JSON.stringify(['Cancel', 'Skip', 'Replace', 'Keep both']),
     `${h1} · ${suggested} [${selected}] · ${b1.join(' / ')}`
   )
   const refused = {}
@@ -171,17 +175,21 @@ try {
 
   // Replace: the old one goes to trash in the same transaction
   tx = txs
-  const registered = await page.$$eval('.activity li', (els) => els.filter((e) => e.textContent.includes('stored in your drive')).length)
+  await activity()
+  const registered = await page.locator('.activity li', { hasText: 'uploaded to' }).count()
+  await myDrive()
   await drop([file('b.txt', 'B2')])
   await dialog.getByRole('button', { name: 'Replace' }).click()
+  await activity()
   await page.waitForFunction(
-    (n) => [...document.querySelectorAll('.activity li')].filter((e) => e.textContent.includes('stored in your drive')).length > n,
+    (n) => [...document.querySelectorAll('.activity li')].filter((e) => e.textContent.includes('uploaded to')).length > n,
     registered,
     { timeout: 8 * 60_000, polling: 1000 }
   )
-  // the drive re-syncs after the upload: wait for it to start and finish
-  await page.waitForFunction(() => document.body.textContent.includes('Syncing drive'), null, { timeout: 10_000 }).catch(() => undefined)
-  await page.waitForFunction(() => !document.body.textContent.includes('Syncing drive'), null, { timeout: 2 * 60_000 })
+  await myDrive()
+  // the drive loads again after the upload: wait for it to start and finish
+  await page.waitForFunction(() => document.querySelector('.progress-line.on'), null, { timeout: 10_000 }).catch(() => undefined)
+  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 2 * 60_000 })
   const afterReplace = await names()
   const bText = await preview('b.txt')
   check('Replace: one b.txt, with the new content, no wallet prompt', afterReplace.filter((n) => n === 'b.txt').length === 1 && bText === 'B2' && txs === tx, `${JSON.stringify(afterReplace)} · ${bText} · ${txs - tx} tx`)
@@ -246,14 +254,15 @@ try {
   await page.locator('[data-guide="trash"]').click()
   await row('b.txt').waitFor({ timeout: 2 * 60_000 })
   await row('b.txt').getByRole('button', { name: 'Restore' }).click()
-  const note = page.locator('.activity li', { hasText: 'restored to' })
+  await activity()
+  const note = page.locator('.activity li', { hasText: 'Restored b.txt to' })
   await note.first().waitFor({ timeout: 10 * 60_000 })
   const noteText = await note.first().textContent()
   check('restore into a taken name: "b (1).txt", and Activity says why (no wallet prompt)', noteText.includes('as “b (1).txt”') && txs === tx, noteText)
   check('no change after setup asked for a signature', signs === setupSigns, `${signs - setupSigns} signatures`)
 
   await page.reload() // reconnects by itself
-  await page.locator('.nav .nav-item', { hasText: 'My Drive' }).first().click({ timeout: 5 * 60_000 })
+  await page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click({ timeout: 5 * 60_000 })
   const final = ['a.txt', 'A-v2.txt', 'b.txt', 'b (1).txt', 'c.txt', 'd.txt', 'e.txt', 'e (1).txt', 'notes.txt']
   const ok = await waitNames(final).then(() => true, () => false)
   check('after reload: every name once, as chosen', ok && (await preview('b (1).txt')) === 'B1' && (await preview('b.txt')) === 'B2', JSON.stringify(await names()))

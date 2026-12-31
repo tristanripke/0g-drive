@@ -1,5 +1,5 @@
 // Downloads in Chrome on iPhone go to the share sheet, not a download link
-// (whose "Save…" bar, once shown, stops the upload panel's file picker from
+// (whose "Save…" bar, once shown, stops the page's file picker from
 // opening) — in the browser (headless Chromium + dev server) at 390 px with
 // touch and Chrome on iPhone's user agent, with an injected wallet backed by
 // a FRESH key (the drive in the test account, 2
@@ -9,7 +9,7 @@
 // cancelled (AbortError). Checks: a row's Download shares the file, with no
 // download link; refused past the tap, a toast "… is ready" with Save
 // shares it on that tap; cancelled, nothing is saved and no toast; the
-// preview's Download shares it; the upload panel's picker still opens; a
+// preview's Download shares it; Upload still opens the picker; a
 // share link's page: refused past the tap, a Save button shares it; in
 // another browser the share link's Download is the usual download.
 //
@@ -146,11 +146,12 @@ const centre = async (sel) =>
     const r = document.querySelector(s).getBoundingClientRect()
     return [r.left + r.width / 2, r.top + r.height / 2]
   }, sel)
-/** a row's Download, until its read is done (the progress line off) */
+/** a row's Download (in its More actions menu on a phone), until its read is done (the progress toast gone) */
 async function downloadRow(name) {
-  await row(name).getByRole('button', { name: 'Download' }).tap()
+  await row(name).getByRole('button', { name: `More actions for ${name}` }).tap()
+  await page.locator('.action-menu').getByRole('menuitem', { name: 'Download', exact: true }).tap()
   await page.waitForTimeout(300)
-  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 2 * 60_000, polling: 200 })
+  await page.waitForFunction(() => !document.querySelector('.toast .upload-progress'), null, { timeout: 2 * 60_000, polling: 200 })
   await page.waitForTimeout(300)
 }
 
@@ -166,7 +167,7 @@ try {
   await createDrive(page)
   await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.setInputFiles('input.file-picker', [
     { name: A, mimeType: 'text/plain', buffer: Buffer.from(TEXT[A]) },
     { name: B, mimeType: 'application/octet-stream', buffer: Buffer.from(TEXT[B]) },
   ])
@@ -184,8 +185,8 @@ try {
   await downloadRow(B)
   const ready = await toast()
   check('past the tap: no share yet, a toast “b.bin is ready” with Save', (await shares()).length === 1 && ready.text === `${B} is ready` && ready.save === 1, JSON.stringify(ready))
-  await page.waitForTimeout(6500) // longer than a usual toast
-  check('…which stays past the usual 6 s', (await toast()).save === 1)
+  await page.waitForTimeout(12_500) // longer than a usual toast
+  check('…which stays past the usual 12 s', (await toast()).save === 1)
   const phone = await page.evaluate(() => {
     const r = document.querySelector('.toast').getBoundingClientRect()
     const btns = [...document.querySelectorAll('.toast button')].map((b) => Math.round(b.getBoundingClientRect().height))
@@ -203,9 +204,8 @@ try {
   // ── cancelled: nothing saved, no toast
   await setMode('abort')
   await downloadRow(B)
-  const act = await page.$$eval('.activity li', (els) => els.map((e) => e.textContent))
-  check('share sheet cancelled: no download link, no toast, Activity says not saved',
-    downloads === 0 && (await page.locator('.toast').count()) === 0 && act.some((a) => a.includes(`${B}: not saved.`)), JSON.stringify(act.slice(0, 3)))
+  check('share sheet cancelled: no download link, no toast',
+    downloads === 0 && (await page.locator('.toast').count()) === 0, JSON.stringify({ downloads, toasts: await page.locator('.toast .toast-text').allTextContents() }))
 
   // ── the preview's Download (on its tap): straight to the share sheet
   await setMode('tap')
@@ -219,17 +219,21 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('.modal-backdrop').waitFor({ state: 'detached', timeout: 5000 }).catch(() => undefined)
 
-  // ── the upload panel still opens the picker
+  // ── Upload still opens the picker
+  // the floating buttons hide while the upload list or a toast shows
+  await page.getByRole('button', { name: 'Clear upload list' }).tap()
+  await page.locator('.upload-target').waitFor({ timeout: 30_000 })
   const chooser = page.waitForEvent('filechooser', { timeout: 3000 }).then(() => true, () => false)
-  await page.locator('.dropzone').scrollIntoViewIfNeeded()
-  await page.touchscreen.tap(...(await centre('.dropzone')))
-  check('after these downloads, tapping the upload panel opens the file picker', await chooser)
+  await page.locator('.upload-target').scrollIntoViewIfNeeded()
+  await page.touchscreen.tap(...(await centre('.upload-target')))
+  check('after these downloads, tapping Upload opens the file picker', await chooser)
 
   // ── a share link's page
-  await row(B).getByRole('button', { name: 'Share' }).tap()
+  await row(B).getByRole('button', { name: `More actions for ${B}` }).tap()
+  await page.locator('.action-menu').getByRole('menuitem', { name: 'Share', exact: true }).tap()
   await page.getByRole('button', { name: 'Create link' }).tap()
   const link = await page.locator('.share-link-box input').inputValue({ timeout: 30_000 })
-  await page.getByRole('button', { name: 'Close' }).tap()
+  await page.locator('.share-view').getByRole('button', { name: 'Done' }).tap()
 
   const shared = await context.newPage()
   shared.on('pageerror', (e) => errors.push(`shared pageerror: ${e.message}`))
@@ -241,7 +245,7 @@ try {
   const saveBtn = shared.getByRole('button', { name: `Save ${B}` })
   const shown = await saveBtn.waitFor({ timeout: 2 * 60_000 }).then(() => true, () => false)
   const fit = await shared.evaluate(() => {
-    const b = [...document.querySelectorAll('.share-card button')].pop().getBoundingClientRect()
+    const b = [...document.querySelectorAll('.shared-action button')].pop().getBoundingClientRect()
     return { left: Math.round(b.left), right: Math.round(b.right), h: Math.round(b.height), scroll: document.documentElement.scrollWidth - window.innerWidth }
   })
   check('share link page, past the tap: a “Save b.bin” button, nothing saved yet; 390 px: it fits, no sideways scroll',

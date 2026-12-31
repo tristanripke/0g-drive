@@ -135,14 +135,14 @@ try {
   await connectExtension(page)
   // setup: an email sign-in to 0G Storage, then 3 signatures
   await createDrive(page)
-  await page.getByRole('button', { name: /New folder/ }).first().waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: 'trip.html', mimeType: 'text/html', buffer: Buffer.from(html) }])
+  await page.setInputFiles('input.file-picker', [{ name: 'trip.html', mimeType: 'text/html', buffer: Buffer.from(html) }])
   const row = page.locator('.fname-btn', { hasText: 'trip.html' }).first()
   await row.waitFor({ timeout: 10 * 60_000 })
   console.log(`${at()} uploaded trip.html`)
 
-  await row.click()
+  await row.dblclick()
   const frameEl = page.locator('.preview-modal iframe.preview-html')
   await frameEl.waitFor({ timeout: 5 * 60_000 })
   const frame = await (await frameEl.elementHandle()).contentFrame()

@@ -100,15 +100,16 @@ async function device({ width = 1280, withWallet = true, w = wallet } = {}) {
   return { context, page }
 }
 
-const storageRow = (page) => page.locator('.sec-row[data-row="storage"] .sec-status')
+const storageRow = (page) => page.locator('#account .file-row-item dd').first()
+const nav = (page, name) => page.locator('.sidebar').getByRole('button', { name, exact: true })
 const row = (page, name) => page.locator('table tr', { has: page.locator('.fname-btn', { hasText: name }) })
 
 async function uploadAndWait(page, files) {
-  await page.setInputFiles('.dropzone input[type=file]', files)
+  await page.setInputFiles('input.file-picker', files)
   await page.waitForFunction(
     (names) => {
       const rows = [...document.querySelectorAll('.queue-item')]
-      return names.every((n) => rows.some((r) => r.textContent.includes(n) && (/in your drive/.test(r.textContent) || r.classList.contains('q-error'))))
+      return names.every((n) => rows.some((r) => r.textContent.includes(n) && (r.querySelector('.q-state.s-done') || r.classList.contains('q-error'))))
     },
     files.map((f) => f.name),
     { timeout: 8 * 60_000, polling: 1000 }
@@ -126,25 +127,28 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await page.getByRole('textbox', { name: 'Email address' }).fill('tests@0gdrive.test', { timeout: 2 * 60_000 })
-  await page.getByRole('button', { name: 'Email me a code' }).click()
-  await page.getByRole('textbox', { name: 'Code from the email' }).fill('000000')
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByRole('textbox', { name: 'Verification code' }).fill('000000')
   await page.getByRole('button', { name: 'Continue' }).click()
-  const refused = await page.locator('.storage-signin .error-text').textContent({ timeout: 30_000 })
+  const refused = await page.locator('.step-card .error-text').textContent({ timeout: 30_000 })
   check('sign-in: a wrong code is refused, in words', /wrong or has expired/.test(refused), refused)
-  await page.getByRole('textbox', { name: 'Code from the email' }).fill('123456')
+  await page.getByRole('textbox', { name: 'Verification code' }).fill('123456')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Create my drive' }).click({ timeout: 2 * 60_000 })
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   check('drive created: 3 signatures, no transaction', prompts.sign === 3 && prompts.tx === 0, `${prompts.sign} signatures, ${prompts.tx} tx`)
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
+  await nav(page, 'Settings').click()
   await storageRow(page).filter({ hasText: /Active|Stopped|Not set up/ }).waitFor({ timeout: 60_000 })
   check('storage row after setup: Active', (await storageRow(page).textContent()).includes('Active'), await storageRow(page).textContent())
-  await page.getByRole('button', { name: 'Copy your 0G Storage account id' }).click()
+  await page.locator('#account').getByRole('button', { name: 'Copy Account ID', exact: true }).click()
   const copied = await page.evaluate(() => navigator.clipboard.readText())
   check('…with the account id to copy (for funding)', /^[0-9a-f-]{36}$/i.test(copied), copied)
+  await nav(page, 'My drive').click()
 
   let p0 = { ...prompts }
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).waitFor({ timeout: 2 * 60_000 })
   await page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).click()
   await page.locator('.breadcrumb', { hasText: 'Recipes' }).waitFor()
@@ -154,7 +158,7 @@ try {
   ])
   check('a folder and 2 uploads with no wallet prompt', prompts.tx === p0.tx && prompts.sign === p0.sign, `${prompts.tx - p0.tx} tx, ${prompts.sign - p0.sign} signatures`)
 
-  await row(page, 'pancakes.md').locator('.fname-btn').click()
+  await row(page, 'pancakes.md').locator('.fname-btn').dblclick()
   // Markdown: shown formatted, in a sandboxed frame (MarkdownPreview.tsx)
   const mdFrame = page.locator('.preview-modal iframe.preview-md')
   await mdFrame.waitFor({ timeout: 2 * 60_000 })
@@ -166,7 +170,7 @@ try {
   await row(page, 'ramen.txt').getByRole('button', { name: 'Share' }).click()
   await page.getByRole('button', { name: 'Create link' }).click()
   const link = await page.locator('.share-link-box input').inputValue({ timeout: 30_000 })
-  await page.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
   const payload = parseShareLink(new URL(link).hash)?.payload
   const sharedBytes = await downloadV2(new RelayerClient(V2_TESTNET), payload.r, { grant: payload.g }, { decryption: { symmetricKey: payload.k } })
   const day = Math.abs(payload.x - Date.now() - 86_400_000) < 600_000
@@ -174,12 +178,13 @@ try {
 
   // a recovery password: saved with the drive, no prompt
   p0 = { ...prompts }
-  await page.locator('.sec-row[data-row="password"] button').click()
+  await nav(page, 'Settings').click()
+  await page.locator('#security [data-row="password"] button').click()
   const pw = page.locator('.modal input[type="password"]')
   await pw.nth(0).fill('correct horse battery staple')
   await pw.nth(1).fill('correct horse battery staple')
   await page.locator('.modal button[type="submit"]').click()
-  await page.locator('.sec-row[data-row="password"] .sec-status', { hasText: 'Set' }).waitFor({ timeout: 2 * 60_000 })
+  await page.locator('#security [data-row="password"] .sec-ok', { hasText: 'Set' }).waitFor({ timeout: 2 * 60_000 })
   check('recovery password set with no wallet prompt', prompts.tx === p0.tx && prompts.sign === p0.sign)
 
   // ── device 2: the same wallet, nothing on the device ──
@@ -188,7 +193,7 @@ try {
   await connectExtension(d2.page)
   p0 = { ...prompts }
   await signInByEmail(d2.page)
-  await d2.page.getByRole('button', { name: 'Restore my drive' }).click({ timeout: 2 * 60_000 })
+  await d2.page.getByRole('button', { name: 'Open my drive' }).click({ timeout: 2 * 60_000 })
   await d2.page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).waitFor({ timeout: 3 * 60_000 })
   check('a second device signs in and restores with one signature', prompts.sign === p0.sign + 1 && prompts.tx === p0.tx, `${prompts.sign - p0.sign} signature(s)`)
   await d2.page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).click()
@@ -205,15 +210,15 @@ try {
     await connectExtension(withKey.page)
     await withKey.page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).waitFor({ timeout: 3 * 60_000 })
     check('key on the device: the drive opens with no sign-in and no wallet prompt',
-      prompts.sign === p0.sign && prompts.tx === p0.tx && (await withKey.page.getByRole('button', { name: /Email me a code|Finish setup|Create my drive/ }).count()) === 0,
+      prompts.sign === p0.sign && prompts.tx === p0.tx && (await withKey.page.getByRole('button', { name: /Send code|Finish setup|Create my drive/ }).count()) === 0,
       JSON.stringify({ sign: prompts.sign - p0.sign }))
     await withKey.context.close()
 
     const noKey = await device()
     await noKey.page.goto(base)
     await connectExtension(noKey.page)
-    await noKey.page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 2 * 60_000 })
-    check('…and with no key on the device, it asks to sign in to 0G Storage', (await noKey.page.getByRole('button', { name: /Create my drive|Restore my drive/ }).count()) === 0)
+    await noKey.page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 2 * 60_000 })
+    check('…and with no key on the device, it asks to sign in to 0G Storage', (await noKey.page.getByRole('button', { name: /Create my drive|Open my drive/ }).count()) === 0)
     await noKey.context.close()
 
     // another wallet, the same email: one drive per account
@@ -221,30 +226,35 @@ try {
     await other.page.goto(base)
     await connectExtension(other.page)
     await signInByEmail(other.page)
-    const told = await other.page.locator('.banner.key', { hasText: 'another wallet’s drive' }).textContent({ timeout: 2 * 60_000 }).catch(() => '')
+    const told = await other.page.locator('.step-card', { hasText: 'belongs to another wallet' }).textContent({ timeout: 2 * 60_000 }).catch(() => '')
     check('another wallet signed in to that email: told the account holds another wallet’s drive, no Create',
-      told.includes('another wallet’s drive') && (await other.page.getByRole('button', { name: 'Create my drive' }).count()) === 0, told.slice(0, 120))
+      told.includes('belongs to another wallet') && (await other.page.getByRole('button', { name: 'Create my drive' }).count()) === 0, told.slice(0, 120))
     await other.context.close()
   }
 
   // ── device 3: no wallet, the address and the password ──
   const d3 = await device({ withWallet: false })
   await d3.page.goto(base)
-  await d3.page.getByRole('button', { name: 'Open your drive with its recovery password' }).click()
+  await d3.page.getByRole('button', { name: 'Lost access to your wallet?' }).click()
   await signInByEmail(d3.page)
-  await d3.page.fill('input[placeholder^="drive\'s wallet address"]', wallet.address)
-  await d3.page.fill('input[placeholder="recovery password"]', 'correct horse battery staple')
-  await d3.page.getByRole('button', { name: 'Open drive' }).click()
+  await d3.page.getByLabel('Wallet address', { exact: true }).fill(wallet.address)
+  await d3.page.getByLabel('Recovery password', { exact: true }).fill('correct horse battery staple')
+  await d3.page.getByRole('button', { name: 'Open drive', exact: true }).click()
   await d3.page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).waitFor({ timeout: 3 * 60_000 })
-  check('no wallet: opened read-only with the password', (await d3.page.textContent('body')).includes('Read-only.'))
+  check('no wallet: opened read-only with the password', (await d3.page.textContent('body')).includes('Opened with a recovery password.'))
   await d3.context.close()
 
   // ── delete forever: the file is deleted from 0G ──
   const ref = payload.r[0].replace(/^0x/, '')
-  await row(page, 'ramen.txt').getByRole('button', { name: 'Move to trash' }).click()
+  await page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).click()
+  await row(page, 'ramen.txt').locator('.row-more-btn .more-btn').click()
+  await page.locator('.menu-anchor > .action-menu').getByRole('menuitem', { name: 'Move to trash' }).click()
+  await nav(page, 'Activity').click()
   await page.locator('.activity li', { hasText: 'ramen.txt moved to trash' }).waitFor({ timeout: 2 * 60_000 })
   await page.locator('[data-guide="trash"]').click()
+  await row(page, 'ramen.txt').hover()
   await row(page, 'ramen.txt').getByRole('button', { name: 'Delete forever' }).click()
+  await nav(page, 'Activity').click()
   await page.locator('.activity li', { hasText: 'ramen.txt deleted forever' }).waitFor({ timeout: 2 * 60_000 })
   await page.waitForTimeout(8000)
   const account = deriveStorageKey(hexToBytes(masterKeyHex))
@@ -257,33 +267,41 @@ try {
   )
   await page.reload()
   await page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).waitFor({ timeout: 3 * 60_000 })
+  await nav(page, 'Settings').click()
   await storageRow(page).filter({ hasText: 'Stopped' }).waitFor({ timeout: 60_000 })
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: 'refused.txt', mimeType: 'text/plain', buffer: Buffer.from('not stored') }])
-  const refusedUpload = await page.locator('.queue-item', { hasText: 'refused.txt' }).textContent({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  const refusedUpload = await page.getByRole('menuitem', { name: 'Upload files', exact: true }).evaluate((e) => ({
+    off: e.getAttribute('aria-disabled'),
+    said: document.getElementById(e.getAttribute('aria-describedby') ?? '')?.textContent ?? '',
+  }))
+  await page.keyboard.press('Escape')
+  const pickerOff = await page.locator('input.file-picker').isDisabled()
   check('stopped account: the storage row says so, and an upload is refused before sending',
-    /can’t store files now \(no_funds\)/.test(refusedUpload) && (await storageRow(page).textContent()).includes('no_funds'), refusedUpload.replace(/\s+/g, ' '))
+    refusedUpload.off === 'true' && /run out of funds/.test(refusedUpload.said) && pickerOff && (await storageRow(page).textContent()).includes('Out of funds'), JSON.stringify({ ...refusedUpload, pickerOff }))
   await page.unroute('**/v1/standing')
 
   // ── 390 px: the sign-in, the restore banner and the storage row fit a phone ──
   const phone = await device({ width: 390 })
   await phone.page.goto(base)
   await connectExtension(phone.page)
-  await phone.page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 2 * 60_000 })
+  await phone.page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 2 * 60_000 })
   const signInFits = await phone.page.evaluate(() => document.scrollingElement.scrollWidth <= window.innerWidth)
   await signInByEmail(phone.page)
-  await phone.page.getByRole('button', { name: 'Restore my drive' }).waitFor({ timeout: 2 * 60_000 })
+  await phone.page.getByRole('button', { name: 'Open my drive' }).waitFor({ timeout: 2 * 60_000 })
   const bannerFits = await phone.page.evaluate(() => document.scrollingElement.scrollWidth <= window.innerWidth)
-  await phone.page.getByRole('button', { name: 'Restore my drive' }).click()
+  await phone.page.getByRole('button', { name: 'Open my drive' }).click()
   await phone.page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).waitFor({ state: 'attached', timeout: 3 * 60_000 })
-  // the sidebar is a drawer on phones: open it, then the storage row must be on screen
+  // the sidebar is a drawer on phones: open it, go to Settings, then the storage row must be on screen
   await phone.page.locator('.nav-toggle').click()
-  await phone.page.locator('.sec-row[data-row="storage"]').waitFor({ state: 'visible', timeout: 60_000 })
-  await phone.page.getByRole('button', { name: 'Copy your 0G Storage account id' }).waitFor({ timeout: 60_000 })
-  await phone.page.waitForTimeout(500) // the drawer slides in
+  await nav(phone.page, 'Settings').click()
+  await phone.page.locator('#account .file-row-item').first().waitFor({ state: 'visible', timeout: 60_000 })
+  await phone.page.locator('#account').getByRole('button', { name: 'Copy ID', exact: true }).waitFor({ timeout: 60_000 })
+  await phone.page.waitForTimeout(500) // the drawer slides out
   const storage = await phone.page.evaluate(() => {
-    // the row is display: contents (its cells sit in the section's grid): measure the cells
-    const cells = [...document.querySelectorAll('.sec-row[data-row="storage"] > span')].map((c) => c.getBoundingClientRect())
-    const btn = document.querySelector('.sec-row[data-row="storage"] button').getBoundingClientRect()
+    // measure the row's cells (its term and definitions)
+    const first = document.querySelector('#account .file-row-item')
+    const cells = [...first.children].filter((c) => c.getClientRects().length).map((c) => c.getBoundingClientRect())
+    const btn = first.querySelector('button').getBoundingClientRect()
     return {
       left: Math.min(...cells.map((c) => c.left)),
       right: Math.max(...cells.map((c) => c.right)),

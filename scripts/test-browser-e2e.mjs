@@ -138,22 +138,22 @@ async function deleteDriveFiles(keyHex) {
 async function uploadAndWait(files) {
   const before = prompts.tx + prompts.sign
   const queued = await page.$$eval('.queue-item', (els) => els.length)
-  const inputState = await page.$eval('.dropzone input[type=file]', (el) => ({ disabled: el.disabled, cls: el.closest('.dropzone').className }))
+  const inputState = await page.$eval('input.file-picker', (el) => ({ disabled: el.disabled, cls: el.className }))
   step(`upload ${files.map((f) => f.name).join(', ')} — input ${JSON.stringify(inputState)}`)
-  await page.setInputFiles('.dropzone input[type=file]', files)
+  await page.setInputFiles('input.file-picker', files)
   await page.waitForTimeout(3000)
   step(`queue items: ${queued} → ${await page.$$eval('.queue-item', (els) => els.length)}`)
   await page.waitForFunction(
     (names) => {
       const rows = [...document.querySelectorAll('.queue-item')]
-      return names.every((n) => rows.some((r) => r.textContent.includes(n) && (/in your drive/.test(r.textContent) || r.classList.contains('q-error'))))
+      return names.every((n) => rows.some((r) => r.textContent.includes(n) && (r.querySelector('.q-state.s-done') || r.classList.contains('q-error'))))
     },
     files.map((f) => f.name),
     { timeout: 8 * 60_000, polling: 1000 }
   )
   const failed = await page.$$eval('.queue-item', (rows) => rows.filter((r) => r.classList.contains('q-error')).map((r) => r.textContent))
   if (failed.length) throw new Error(`upload failed: ${failed.join(' | ')}`)
-  // "in your drive" shows before the list reloads — wait for it
+  // "uploaded" shows before the list reloads: wait for it
   for (const f of files) await page.locator('table .fname-btn', { hasText: f.name }).waitFor({ timeout: 3 * 60_000 })
   return prompts.tx + prompts.sign - before
 }
@@ -169,12 +169,13 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   check('drive created: 3 signatures, no transaction', prompts.sign === 3 && prompts.tx === 0, JSON.stringify(prompts))
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
 
   let asked = prompts.tx + prompts.sign
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await page.locator('.sidebar .tree-name', { hasText: 'Recipes' }).waitFor({ timeout: 10 * 60_000 })
   check('folder created with no wallet prompt', prompts.tx + prompts.sign === asked)
 
@@ -201,7 +202,7 @@ try {
   const search = async (q) => {
     await page.fill('input[aria-label="Search your drive"]', q)
     await page.waitForFunction(
-      (q) => document.querySelector('.files h2')?.textContent?.includes(`“${q}”`) && !document.querySelector('.searchbox-status'),
+      (q) => [...document.querySelectorAll('.nav-place, .files h2')].some((e) => e.textContent.includes(`“${q}”`)) && !document.querySelector('.searchbox-status'),
       q,
       { timeout: 5 * 60_000 }
     )
@@ -214,7 +215,7 @@ try {
   r = await search('noodle soup')
   check('search "noodle soup" finds the Chinese ramen note in Recipes', r[0] === 'ramen.txt', JSON.stringify(r))
   await page.fill('input[aria-label="Search your drive"]', '')
-  await page.locator('.files h2', { hasText: 'My drive' }).waitFor()
+  await page.locator('.breadcrumb [aria-current="page"]', { hasText: 'My drive' }).waitFor()
 
   await page.getByRole('button', { name: 'Suggest organization' }).click()
   await page.locator('.suggest').waitFor({ timeout: 120_000 })
@@ -230,6 +231,7 @@ try {
       if (!(await li.textContent()).includes('carbonara.md')) await (await li.$('input')).uncheck()
     }
     await page.locator('.suggest-actions button').click()
+    await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
     await page.locator('.activity li', { hasText: 'Moved 1 file' }).waitFor({ timeout: 10 * 60_000 })
     check('move applied with no wallet prompt', prompts.tx + prompts.sign === asked, `${prompts.tx + prompts.sign - asked} prompt(s)`)
   }
@@ -244,7 +246,7 @@ try {
   check('Recipes files (first upload, during model download) got search entries', !/older file/.test(recipesBar), JSON.stringify(recipesBar))
   check('after reload, Recipes holds pancakes + ramen + carbonara', JSON.stringify(inRecipes) === JSON.stringify(['carbonara.md', 'pancakes.md', 'ramen.txt']), JSON.stringify(inRecipes))
 
-  await page.locator('table .fname-btn', { hasText: 'carbonara.md' }).click()
+  await page.locator('table .fname-btn', { hasText: 'carbonara.md' }).dblclick()
   // Markdown: shown formatted, in a sandboxed frame (MarkdownPreview.tsx)
   const mdFrame = page.locator('.preview-modal iframe.preview-md')
   await mdFrame.waitFor({ timeout: 5 * 60_000 })
@@ -255,18 +257,23 @@ try {
   // trash and restore through the UI, no wallet prompt either
   const row = (name) => page.locator('table tr', { has: page.locator('.fname-btn', { hasText: name }) })
   asked = prompts.tx + prompts.sign
-  await row('carbonara.md').getByRole('button', { name: 'Move to trash' }).click()
+  await row('carbonara.md').locator('.row-more-btn .more-btn').click()
+  await page.locator('.menu-anchor > .action-menu').getByRole('menuitem', { name: 'Move to trash' }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
   await page.locator('.activity li', { hasText: 'carbonara.md moved to trash' }).waitFor({ timeout: 10 * 60_000 })
   const trashAsked = prompts.tx + prompts.sign - asked
   await page.locator('[data-guide="trash"]').click()
   await row('carbonara.md').waitFor({ timeout: 2 * 60_000 })
   asked = prompts.tx + prompts.sign
+  await row('carbonara.md').hover()
   await row('carbonara.md').getByRole('button', { name: 'Restore' }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
   await page.locator('.activity li', { hasText: 'carbonara.md restored' }).waitFor({ timeout: 10 * 60_000 })
   check('move to trash and restore: no wallet prompt', trashAsked === 0 && prompts.tx + prompts.sign === asked, `${trashAsked} + ${prompts.tx + prompts.sign - asked} prompt(s)`)
 } catch (err) {
   check('run completed', false, err.message.split('\n')[0])
   const q = await page.$$eval('.queue-item', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' '))).catch(() => [])
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click({ timeout: 5000 }).catch(() => undefined)
   const a = await page.$$eval('.activity li', (els) => els.slice(0, 15).map((e) => e.textContent)).catch(() => [])
   console.log('queue:\n  ' + q.join('\n  '))
   console.log('activity:\n  ' + a.join('\n  '))

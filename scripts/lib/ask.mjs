@@ -1,6 +1,7 @@
 /**
- * Answers the drive's own confirm and prompt boxes (AskDialog) as they open,
- * the way page.on('dialog') answered the browser's.
+ * Answers the drive's own confirm and prompt boxes (AskDialog, and the New
+ * folder box, which asks the same way) as they open, the way
+ * page.on('dialog') answered the browser's.
  *
  * answer(q) gets { title, message, text, prompt } and returns a string to
  * type into a prompt, false to cancel, or anything else to press the action
@@ -8,7 +9,7 @@
  */
 export function answerAsks(page, answer = () => true) {
   const seen = []
-  const modal = page.locator('.ask-modal')
+  const modal = page.locator('.ask-modal, .new-folder-modal')
   ;(async () => {
     while (!page.isClosed()) {
       try {

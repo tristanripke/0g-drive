@@ -1,7 +1,7 @@
 // WalletConnect, end to end (headless Chromium, no wallet in the browser,
 // and a scripted wallet in Node that pairs through WalletConnect's real
 // relay, as a phone wallet would). A FRESH wallet, never funded:
-//   desktop: "Get started with a phone wallet" → QR code; the wallet pairs
+//   desktop: "Get started" → QR code; the wallet pairs
 //   with the code's link; creating the drive (3 signatures) is approved in
 //   the wallet, with an "approve on your phone"
 //   note while it waits; an upload then needs no approval (0G Storage V2);
@@ -10,7 +10,7 @@
 //   the same account in a browser wallet restores the same drive (the
 //   signatures over WalletConnect match the extension's)
 //   Disconnect ends the session in the wallet too
-//   phone (390 px): "Connect your wallet app" + the wallet-app browser
+//   phone (390 px): "Get started" + the wallet-app browser
 //   links; the dialog's wallet links carry the pairing link and fit; pairing
 //   opens the drive; a pending request shows "Open <wallet>" linking back
 //   to the wallet app
@@ -199,11 +199,11 @@ try {
   // ── desktop, no extension ──
   desktop = await open()
   let { page } = desktop
-  const cta = page.getByRole('button', { name: 'Get started with a phone wallet' })
+  const cta = page.getByRole('button', { name: 'Get started' })
   await cta.waitFor({ timeout: 30_000 })
   check(
-    'desktop, no extension: the start button offers a phone wallet; the banner mentions WalletConnect',
-    (await page.locator('.banner.warn', { hasText: 'WalletConnect' }).count()) === 1
+    'desktop, no extension: "Get started" is offered, with the install hint beside it',
+    (await page.locator('.welcome .hero-hint', { hasText: 'Install a wallet extension' }).count()) === 1
   )
   await cta.click()
   await page.locator('.wc-dialog .wc-qr').waitFor({ timeout: 30_000 })
@@ -216,24 +216,29 @@ try {
     uri.startsWith('wc:') && qr.w >= 200 && qr.w === qr.h && qr.path > 1000, JSON.stringify({ uri: uri.slice(0, 20), qr }))
 
   await wc.pair({ uri })
-  await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
   check('the app gives the wallet no link back (it would open a new tab, away from the user’s)',
     proposers.length === 1 && !proposers[0].redirect, JSON.stringify(proposers[0].redirect ?? null))
   // the drive's setup: recovery + share key, the wallet link
   holdNext = 3000
   await createDrive(page)
   const bar = await page.locator('.wc-approve').textContent({ timeout: 10_000 }).catch(() => null)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
+  const dialogs = await page.locator('.wc-dialog').count()
+  // the wallet address shows in Settings, Account and funds
+  await page.locator('.sidebar').getByRole('button', { name: 'Settings' }).click()
+  const shownAddress = await page.locator('.wallet-addr code').getAttribute('title')
+  await page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
   check('the wallet approves; the dialog closes and the drive is created',
-    (await page.locator('.wc-dialog').count()) === 0 && (await page.locator('.address').getAttribute('title')) === wallet.address)
+    dialogs === 0 && shownAddress === wallet.address)
   check('drive setup over WalletConnect: 3 signatures, no transaction',
     prompts.sign === 3 && prompts.tx === 0, JSON.stringify(prompts))
-  check('while the wallet has a request: "Approve on your phone, in Test Wallet", no app link on a desktop',
-    bar === 'Approve on your phone, in Test Wallet.' && (await page.locator('.wc-approve').count()) === 0, JSON.stringify(bar))
+  check('while the wallet has a request: "Approve this request in Test Wallet on your phone", no app link on a desktop',
+    bar === 'Approve this request in Test Wallet on your phone.' && (await page.locator('.wc-approve').count()) === 0, JSON.stringify(bar))
 
   const NAME = `wc-${Date.now()}.txt`
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: NAME, mimeType: 'text/plain', buffer: Buffer.from('sent through WalletConnect') }])
+  await page.setInputFiles('input.file-picker', [{ name: NAME, mimeType: 'text/plain', buffer: Buffer.from('sent through WalletConnect') }])
   await page.locator('table .fname-btn', { hasText: NAME }).waitFor({ timeout: 10 * 60_000 })
   check('an upload needs nothing from the wallet', prompts.tx === 0 && prompts.sign === 3, JSON.stringify(prompts))
 
@@ -286,22 +291,22 @@ try {
     })
     await p2.goto(base)
     await p2.evaluate(() => localStorage.setItem('0gdrive:layout', 'list'))
-    await p2.getByRole('button', { name: 'Connect wallet' }).click()
+    await p2.getByRole('button', { name: 'Get started' }).click()
     await p2.locator('.wallet-picker').waitFor()
     const names = await p2.$$eval('.wallet-picker .wallet-name', (els) => els.map((e) => e.textContent))
     check('with an extension, the picker lists it first and WalletConnect after it',
       names.length === 2 && names[1].startsWith('WalletConnect'), JSON.stringify(names))
     await p2.locator('.wallet-picker .wallet-option').first().click()
     await signInByEmail(p2)
-    await p2.getByRole('button', { name: 'Restore my drive' }).click({ timeout: 5 * 60_000 })
+    await p2.getByRole('button', { name: 'Open my drive' }).click({ timeout: 5 * 60_000 })
     await p2.locator('table .fname-btn', { hasText: NAME }).waitFor({ timeout: 5 * 60_000 })
     check('the same account in a browser wallet restores the same drive (same signatures)', true)
     await context.close()
   }
 
-  await page.getByRole('button', { name: 'Wallet menu' }).click()
-  await page.getByRole('menuitem', { name: 'Disconnect' }).click()
-  await page.getByRole('button', { name: 'Get started with a phone wallet' }).waitFor({ timeout: 60_000 })
+  await page.locator('.sidebar').getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click()
+  await page.getByRole('button', { name: 'Get started' }).waitFor({ timeout: 60_000 })
   await new Promise((r) => setTimeout(r, 3000))
   check('Disconnect ends the session in the wallet too', deleted === 1 && wc.session.getAll().length === 0,
     JSON.stringify({ deleted, sessions: wc.session.getAll().length }))
@@ -310,10 +315,10 @@ try {
   // ── phone ──
   const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   page = phone.page
-  const start = page.getByRole('button', { name: 'Connect your wallet app' })
+  const start = page.getByRole('button', { name: 'Get started' })
   await start.waitFor({ timeout: 30_000 })
-  check('phone, no wallet: "Connect your wallet app", and the wallet-browser links as the other way in',
-    (await page.locator('.open-in-wallet', { hasText: 'Or open 0GDrive in your wallet app’s browser' }).count()) === 1 &&
+  check('phone, no wallet: "Get started", and the wallet-browser links as the other way in',
+    (await page.locator('.open-in-wallet', { hasText: 'Or open 0G Drive in your wallet app browser' }).count()) === 1 &&
       (await page.locator('.open-in-wallet .wallet-apps a').count()) === 4)
   await start.click()
   await page.locator('.wc-dialog .wallet-apps').waitFor({ timeout: 30_000 })
@@ -349,7 +354,7 @@ try {
   const errBox = await page.locator('.welcome-error').boundingBox().catch(() => null)
   const errOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   check('phone, the wallet declines: the start page says so (within 390 px), and the button works again',
-    /Couldn’t connect: User rejected/.test(declined ?? '') && (await page.locator('.wc-dialog').count()) === 0 && (await start.isEnabled()) &&
+    /Could not connect: User rejected/.test(declined ?? '') && (await page.locator('.wc-dialog').count()) === 0 && (await start.isEnabled()) &&
       errOverflow <= 0 && errBox && errBox.x >= 0 && errBox.x + errBox.width <= 390,
     JSON.stringify({ declined, errOverflow }))
 
@@ -360,7 +365,7 @@ try {
   const switches = prompts.other.filter((m) => m === 'wallet_switchEthereumChain').length
   await wc.pair({ uri: puri2 })
   await signInByEmail(page)
-  const restore = page.getByRole('button', { name: 'Restore my drive' })
+  const restore = page.getByRole('button', { name: 'Open my drive' })
   await restore.waitFor({ timeout: 5 * 60_000 })
   holdNext = 3000 // the restore's signature, not the chain switch before it
   await restore.click()
@@ -394,7 +399,7 @@ try {
   page = stuckPhone.page
   await page.evaluate(() => localStorage.setItem('0gdrive:wc-app', 'metamask'))
   await page.goto(`${base}/?debug=wc`)
-  const stuckStart = page.getByRole('button', { name: 'Connect your wallet app' })
+  const stuckStart = page.getByRole('button', { name: 'Get started' })
   await stuckStart.click({ timeout: 30_000 })
   const t1 = Date.now()
   const stuckError = await page.locator('.welcome-error').textContent({ timeout: 60_000 }).catch(() => null)
@@ -403,10 +408,10 @@ try {
   const log = await page.locator('.wc-debug pre').textContent().catch(() => '')
   const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   check('phone, WalletConnect stuck: within ~20 s the start page says so and offers "Start a new connection" (390 px)',
-    /Couldn’t connect: WalletConnect didn’t start/.test(stuckError ?? '') && waited <= 30 && (await startOver.isVisible()) && overflow2 <= 0,
+    /Could not connect: (Could not start WalletConnect|WalletConnect could not start a connection)/.test(stuckError ?? '') && waited <= 30 && (await startOver.isVisible()) && overflow2 <= 0,
     JSON.stringify({ stuckError, waited, overflow2 }))
   check('?debug=wc shows WalletConnect’s log on the page, down to where it stopped',
-    /stuck: WalletConnect didn’t start/.test(log ?? ''), JSON.stringify((log ?? '').split('\n').slice(-3)))
+    /stuck: (Could not start WalletConnect|WalletConnect could not start a connection)/.test(log ?? ''), JSON.stringify((log ?? '').split('\n').slice(-3)))
 
   // WalletConnect's saved data (IndexedDB): a marker that the reset must clear
   const idb = (op) => page.evaluate((op) => new Promise((resolve, reject) => {
@@ -436,7 +441,7 @@ try {
     }
   }))
   afterReset.before = before
-  await page.getByRole('button', { name: 'Connect your wallet app' }).click({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Get started' }).click({ timeout: 30_000 })
   const fresh = await page.locator('.wc-dialog .wallet-apps a').first().getAttribute('href', { timeout: 30_000 }).catch(() => null)
   check('"Start a new connection": saved WalletConnect data cleared, and the next tap pairs from scratch',
     afterReset.before > 1 && afterReset.marker === null && afterReset.wcKeys === 0 && afterReset.app === null && /\/wc\?uri=wc%3A/.test(fresh ?? ''), JSON.stringify({ ...afterReset, fresh: fresh?.slice(0, 50) }))

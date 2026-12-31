@@ -108,7 +108,7 @@ export async function revokeTestKeys() {
 export async function createDrive(page, { timeout = 120_000 } = {}) {
   await signInByEmail(page, { timeout })
   const create = page.getByRole('button', { name: 'Create my drive' })
-  const other = page.getByText('has another wallet’s drive')
+  const other = page.getByText('belongs to another wallet')
   await create.or(other).first().waitFor({ timeout })
   // one drive per account (D48): another run's drive (still running, or left
   // behind by a crash; it goes when its files are deleted) blocks this one
@@ -119,8 +119,8 @@ export async function createDrive(page, { timeout = 120_000 } = {}) {
 /** Sign in to 0G Storage on the start screen (the stand-in takes any code). */
 export async function signInByEmail(page, { timeout = 120_000, email = 'tests@0gdrive.test' } = {}) {
   await page.getByRole('textbox', { name: 'Email address' }).first().fill(email, { timeout })
-  await page.getByRole('button', { name: 'Email me a code' }).first().click()
-  await page.getByRole('textbox', { name: 'Code from the email' }).first().fill('123456')
+  await page.getByRole('button', { name: 'Send code' }).first().click()
+  await page.getByRole('textbox', { name: 'Verification code' }).first().fill('123456')
   await page.getByRole('button', { name: 'Continue' }).first().click()
 }
 

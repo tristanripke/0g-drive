@@ -10,7 +10,7 @@
 //     with a count; a folder of only subfolders shows no "empty drive" hero
 //   siblings break the chain; past 4 levels rows keep one indent, with guide bars
 //   the row's actions float over its end, so names keep the row's width
-//   a deep path's breadcrumb: My drive / … / its last two, … shows it whole
+//   a deep path's breadcrumb: the whole path, below 1100 px its last two
 //   phone width: chain rows, folder rows, folder tiles and the breadcrumb fit the screen
 // On-device AI is switched off, so no model download.
 //
@@ -111,9 +111,10 @@ async function deleteDriveFiles(pg = page, address = wallet.address) {
 
 const CHAIN = ['Spark', 'consensus', 'blockchain', 'algorithm', 'titanic', 'compute', 'transformer', 'inference']
 const pathTo = (i) => CHAIN.slice(0, i + 1).join('/')
-const crumbs = () => page.$$eval('.breadcrumb .crumb', (els) => els.map((e) => e.textContent.trim()).join('/'))
-/** the open folder's path, from the heading over the files (its name, the path as its title) */
-const openPath = () => page.$eval('.files-head h2', (h) => h.title || h.childNodes[0].textContent.trim())
+/** the breadcrumb as shown: below 1100 px the ancestors before the last two are hidden */
+const crumbs = () => page.$$eval('.breadcrumb .crumb', (els) => els.filter((e) => e.getClientRects().length > 0).map((e) => e.textContent.trim()).join('/'))
+/** the open folder's path, from the breadcrumb (its whole trail stays in the page) */
+const openPath = (pg = page) => pg.$$eval('.breadcrumb .crumb', (els) => els.slice(1).map((e) => e.textContent.trim()).join('/'))
 const treeRow = (name) => page.locator('.sidebar .tree-row', { has: page.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) })
 const treeLabel = (name) => page.locator('.sidebar .tree-label', { has: page.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) })
 const folderOpen = (name) => page.locator('.folder-open', { has: page.locator('.folder-name', { hasText: new RegExp(`^${name}$`) }) })
@@ -121,14 +122,17 @@ let promptAnswer = ''
 answerAsks(page, (q) => (q.prompt && q.title === 'New folder' ? promptAnswer : true))
 const newFolder = async (name) => {
   promptAnswer = name
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await treeRow(name).first().waitFor({ timeout: 5 * 60_000 })
+  // a new folder shows at once and is stored in the background: stored once the progress line is off
+  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 5 * 60_000, polling: 500 })
 }
 /** Opens a folder the way a person would from My drive: through the folder rows. */
 const openByList = async (pg, path) => {
   await pg.locator('.breadcrumb .crumb', { hasText: 'My drive' }).click()
   for (const seg of path.split('/')) {
-    await pg.locator('.folder-open', { has: pg.locator('.folder-name', { hasText: new RegExp(`^${seg}$`) }) }).click()
+    await pg.locator('.folder-open', { has: pg.locator('.folder-name', { hasText: new RegExp(`^${seg}$`) }) }).dblclick()
   }
 }
 /** The sidebar's rows: their names, left edge, guide bars, and how much of the row the label area gets. */
@@ -150,7 +154,7 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
   await newFolder('Docs')
   for (let i = 0; i < CHAIN.length; i++) {
     await newFolder(CHAIN[i])
@@ -173,16 +177,15 @@ try {
   const onAlgo = { open: await openPath(), here: await page.$eval('.sidebar .tree-row.selected .tree-name', (e) => e.textContent).catch(() => '') }
   check('clicking a folder’s row opens that folder and marks it', onAlgo.open === pathTo(3) && onAlgo.here === 'algorithm', JSON.stringify(onAlgo))
   await page.reload() // reconnects by itself; the row is folded again
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 3 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 3 * 60_000 })
   await openByList(page, pathTo(3))
   const row2 = await folded()
   check('folded with the open folder in it: "… / algorithm / … / inference"',
     JSON.stringify(row2?.names) === '["algorithm","inference"]' && row2.more.length === 2, JSON.stringify(row2))
-  const short = await crumbs()
-  await page.getByRole('button', { name: 'Show the whole path' }).click()
   const whole = await crumbs()
-  check('a deep path’s breadcrumb shows My drive / … / its last two; … shows it whole',
-    short === 'My drive/…/blockchain/algorithm' && whole === `My drive/${pathTo(3)}`, JSON.stringify({ short, whole }))
+  const far = await page.$$eval('.breadcrumb .crumb-far .crumb', (els) => els.map((e) => e.textContent.trim()).join('/'))
+  check('a deep path’s breadcrumb shows it whole, and all but its last two are hidden below 1100 px',
+    whole === `My drive/${pathTo(3)}` && far === 'My drive/Spark/consensus', JSON.stringify({ whole, far }))
 
   // ── on a touch phone: the open row's buttons on their own line; every folder of the row a tap away
   const masterKey = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
@@ -197,7 +200,7 @@ try {
   await connectExtension(pp)
   await pp.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 3 * 60_000 })
   await openByList(pp, pathTo(3))
-  await pp.getByRole('button', { name: 'Folders and settings' }).tap()
+  await pp.locator('.nav-toggle').tap()
   await pp.waitForTimeout(400)
   const touchRow = await pp.evaluate(() => {
     const r = document.querySelector('.sidebar .tree-row.selected')
@@ -224,11 +227,11 @@ try {
     chainRows.length === 8 && chainRows.every((r) => r.names.length === 1 && r.w >= 100 && r.h >= 40), JSON.stringify(chainRows))
   const tapped = []
   for (const name of ['consensus', 'blockchain', 'titanic']) {
-    if (!(await pp.locator('.sidebar.open').count())) await pp.getByRole('button', { name: 'Folders and settings' }).tap()
+    if (!(await pp.locator('.sidebar.open').count())) await pp.locator('.nav-toggle').tap()
     await pp.waitForTimeout(400)
     await pp.locator('.sidebar .tree-label', { has: pp.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) }).tap()
     await pp.waitForTimeout(300)
-    tapped.push(await pp.$eval('.files-head h2', (h) => h.title))
+    tapped.push(await openPath(pp))
   }
   check('touch phone: tapping consensus, blockchain, titanic in the drawer opens each',
     JSON.stringify(tapped) === JSON.stringify([pathTo(1), pathTo(2), pathTo(4)]), JSON.stringify(tapped))
@@ -237,13 +240,14 @@ try {
   // ── the open folder's subfolders, above its files
   const listed = await page.evaluate(() => ({
     folders: [...document.querySelectorAll('.folder-list .folder-row')].map((r) => `${r.querySelector('.folder-name').textContent}|${r.querySelector('.folder-meta').textContent}`),
-    hero: !!document.querySelector('.hero'),
-    acts: [...document.querySelectorAll('.folder-row .btn')].map((b) => b.getAttribute('aria-label')),
+    hero: !!document.querySelector('.empty-state'),
+    acts: [...document.querySelectorAll('.folder-row .row-act-icons button')].map((b) => b.getAttribute('aria-label')),
+    more: document.querySelectorAll('.folder-row .row-more-btn .more-btn').length,
   }))
   check('list: the subfolder shows as a row with its count and actions; no empty-drive hero',
     JSON.stringify(listed.folders) === '["titanic|1 folder"]' && !listed.hero &&
-    JSON.stringify(listed.acts) === '["Rename folder","Move folder","Trash folder"]', JSON.stringify(listed))
-  await folderOpen('titanic').click()
+    JSON.stringify(listed.acts) === '["Move to…","Rename"]' && listed.more === 1, JSON.stringify(listed))
+  await folderOpen('titanic').dblclick()
   check('clicking the folder row opens it', (await openPath()) === pathTo(4), await openPath())
   await page.locator('.breadcrumb .crumb', { hasText: 'My drive' }).click()
   const top = await page.$$eval('.folder-row', (els) => els.map((r) => `${r.querySelector('.folder-name').textContent}|${r.querySelector('.folder-meta').textContent}`))
@@ -254,11 +258,11 @@ try {
     fileTiles: document.querySelectorAll('.grid .tile').length,
   }))
   check('grid: folders show as tiles before the files', JSON.stringify(grid.tiles) === '["Docs","Spark"]' && grid.fileTiles === 0, JSON.stringify(grid))
-  await folderOpen('Spark').click()
+  await folderOpen('Spark').dblclick()
   check('clicking a folder tile opens it', (await openPath()) === 'Spark', await openPath())
   await page.getByRole('button', { name: 'List view' }).click()
   await openByList(page, pathTo(7))
-  check('an empty folder still shows the hero', await page.locator('.hero').isVisible() && (await page.locator('.folder-row').count()) === 0)
+  check('an empty folder still shows the hero', await page.locator('.empty-state').isVisible() && (await page.locator('.folder-row').count()) === 0)
 
   // ── siblings break the chain; past 4 levels the indent stops growing
   const siblings = ['a', 'b', 'c', 'd', 'e']
@@ -301,11 +305,11 @@ try {
   const phoneMain = await page.evaluate(() => ({
     overflow: document.documentElement.scrollWidth - window.innerWidth,
     rows: [...document.querySelectorAll('.folder-row')].map((r) => Math.round(r.getBoundingClientRect().right)),
-    acts: [...document.querySelectorAll('.folder-row .btn')].map((b) => Math.round(b.getBoundingClientRect().right)),
+    acts: [...document.querySelectorAll('.folder-row .row-actions button')].map((b) => Math.round(b.getBoundingClientRect().right)),
   }))
-  const head = await page.$eval('.files-head h2', (h) => ({ text: h.childNodes[0].textContent.trim(), title: h.title }))
-  check('phone: a deep folder’s breadcrumb, heading, upload zone and activity don’t widen the page; the heading is the folder’s name',
-    phoneMain.overflow <= 0 && (await crumbs()) === 'My drive/…/titanic/compute' && head.text === 'compute' && head.title === pathTo(5),
+  const head = { text: (await page.textContent('.action-bar h1')).trim(), path: await openPath() }
+  check('phone: a deep folder’s breadcrumb (its last two) and heading don’t widen the page, and the heading is the folder’s name',
+    phoneMain.overflow <= 0 && (await crumbs()) === 'titanic/compute' && head.text === 'compute' && head.path === pathTo(5),
     JSON.stringify({ crumbs: await crumbs(), head }))
   check('phone: folder rows and their buttons fit the screen', phoneMain.overflow <= 0 && phoneMain.rows.length === 2 && [...phoneMain.rows, ...phoneMain.acts].every((x) => x <= 390), JSON.stringify(phoneMain))
   await page.getByRole('button', { name: 'Grid view' }).click()
@@ -315,7 +319,7 @@ try {
   }))
   check('phone: folder tiles fit the screen', phoneGrid.overflow <= 0 && phoneGrid.tiles.length === 2 && phoneGrid.tiles.every((x) => x <= 390), JSON.stringify(phoneGrid))
   await page.getByRole('button', { name: 'List view' }).click()
-  await page.getByRole('button', { name: 'Folders and settings' }).click()
+  await page.locator('.nav-toggle').click()
   await page.waitForTimeout(400)
   const drawer = await page.evaluate(() => {
     const side = document.querySelector('.sidebar').getBoundingClientRect()
@@ -328,7 +332,7 @@ try {
   })
   check('phone: every tree row fits the drawer, the narrowest label ≥ 100 px',
     drawer.overflow <= 0 && drawer.rows.every((r) => r.right <= drawer.side && r.sw <= 0) && drawer.minLabel >= 100, JSON.stringify(drawer))
-  await page.getByRole('button', { name: 'Folders and settings' }).click({ force: true }).catch(() => {})
+  await page.keyboard.press('Escape') // closes the drawer
   await page.setViewportSize({ width: 1280, height: 900 })
 } catch (e) {
   check('run completed', false, e.message.split('\n').slice(0, 6).join(' | '))

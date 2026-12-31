@@ -115,11 +115,14 @@ const row = (page, name) => page.locator('table tr', { has: page.locator('.fname
 let folderName = ''
 async function newFolder(page, name) {
   folderName = name
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await treeRow(page, name).waitFor({ timeout: 5 * 60_000 })
+  // a new folder shows at once and is stored in the background: stored once the progress line is off
+  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 5 * 60_000, polling: 500 })
 }
 async function upload(page, name) {
-  await page.setInputFiles('.dropzone input[type=file]', [{ name, mimeType: 'text/plain', buffer: Buffer.from(`${name}\n`) }])
+  await page.setInputFiles('input.file-picker', [{ name, mimeType: 'text/plain', buffer: Buffer.from(`${name}\n`) }])
   await row(page, name).waitFor({ timeout: 5 * 60_000 })
 }
 /** seconds until `locator` shows on device B, or null after `ms` */
@@ -137,7 +140,7 @@ try {
   await A.page.goto(base)
   await connectExtension(A.page)
   await createDrive(A.page)
-  await A.page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await A.page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await A.page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
   await newFolder(A.page, 'Work')
   step('device A: drive and folder Work')
@@ -155,9 +158,10 @@ try {
   await B.page.locator('.breadcrumb', { hasText: 'Work' }).waitFor()
   await B.page.evaluate(() => {
     window.__syncBanner = false
+    // a full reload of the drive shows the progress line, named "Checking for changes…"
     new MutationObserver(() => {
-      if (document.body.textContent.includes('Syncing drive from chain')) window.__syncBanner = true
-    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+      if (document.querySelector('.progress-line.on[aria-label="Checking for changes…"]')) window.__syncBanner = true
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-label'] })
   })
   step('device B: open in Work')
 
@@ -172,11 +176,12 @@ try {
   await newFolder(A.page, 'Later')
   await upload(A.page, 'fresh.txt')
   const sLater = await shownWithin(treeRow(B.page, 'Later'), SYNC_WAIT)
-  const acts = await B.page.locator('.activity li', { hasText: 'Updated with changes from another device' }).count()
+  const stillInWork = (await B.page.locator('.breadcrumb').textContent()).includes('Work') && !(await B.page.evaluate(() => window.__syncBanner))
+  await B.page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+  const acts = await B.page.locator('.activity li', { hasText: /Synced changes from another device|Updated with changes from another device/ }).count()
   check('B shows A’s new folder by itself, no Sync click', sLater !== null && acts > 0, `${sLater}s, ${acts} activity line(s)`)
-  check('…still in its open folder, with no “Syncing” banner',
-    (await B.page.locator('.breadcrumb').textContent()).includes('Work') && !(await B.page.evaluate(() => window.__syncBanner)))
-  await B.page.locator('.crumb').first().click()
+  check('…still in its open folder, with no “Syncing” banner', stillInWork)
+  await B.page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
   check('…and A’s upload is there', (await shownWithin(row(B.page, 'fresh.txt'), 10_000)) !== null)
   await treeRow(B.page, 'Work').click()
 
@@ -191,11 +196,12 @@ try {
   check('A renames the folder B has open: B follows it to the new name', sRen !== null, `${sRen}s`)
 
   // a dialog open on B: no update under it
-  await B.page.getByRole('button', { name: 'New folder', exact: true }).click()
-  await B.page.locator('.ask-modal').waitFor()
+  await B.page.getByRole('button', { name: 'New', exact: true }).click()
+  await B.page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
+  await B.page.locator('.new-folder-modal').waitFor()
   await newFolder(A.page, 'During')
   await B.page.waitForTimeout(SYNC_WAIT)
-  check('with a dialog open on B, its view doesn’t change', (await treeRow(B.page, 'During').count()) === 0 && (await B.page.locator('.ask-modal').count()) === 1)
+  check('with a dialog open on B, its view doesn’t change', (await treeRow(B.page, 'During').count()) === 0 && (await B.page.locator('.new-folder-modal').count()) === 1)
   await B.page.keyboard.press('Escape')
   const sAfter = await shownWithin(treeRow(B.page, 'During'), 45_000)
   check('…and it catches up once the dialog is closed', sAfter !== null, `${sAfter}s`)

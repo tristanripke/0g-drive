@@ -106,6 +106,7 @@ const browser = await chromium.launch()
 const errors = []
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 await mockAccountService(context)
+await context.grantPermissions(['clipboard-read', 'clipboard-write'])
 
 // 0G Pay's top-up, stood in: a checkout opened, then paid at the third look
 const STRIPE = 'https://checkout.stripe.test/c/pay/cs_test_fake1'
@@ -246,16 +247,18 @@ try {
   await connectExtension(page)
   await signInByEmail(page)
 
-  // ── unfunded: the id, Add funds, Create held back
-  const panel = page.locator('.setup-funds')
+  // ── unfunded: the Add funds step, the id to copy, Create held back
+  const panel = page.getByRole('region', { name: 'Add funds', exact: true })
   await panel.waitFor({ timeout: 120_000 })
+  const copyId = panel.getByRole('button', { name: 'Copy Account ID', exact: true })
+  await copyId.click()
   const shown = {
-    text: /no funds yet/.test(await panel.textContent()),
-    id: await panel.locator('.funds-id code').textContent(),
-    copy: await panel.getByRole('button', { name: 'Copy your 0G Storage account id' }).isVisible(),
-    createDisabled: await create.isDisabled(),
+    text: /before creating a drive/.test(await panel.textContent()),
+    id: await page.evaluate(() => navigator.clipboard.readText()),
+    copy: await copyId.isVisible(),
+    createDisabled: (await create.count()) === 0,
   }
-  check('an unfunded account: says so, shows its id to copy, and holds back Create', shown.text && shown.id === accountId && shown.copy && shown.createDisabled, JSON.stringify({ ...shown, id: shown.id === accountId }))
+  check('an unfunded account: says so, copies its id, and holds back Create', shown.text && shown.id === accountId && shown.copy && shown.createDisabled, JSON.stringify({ ...shown, id: shown.id === accountId }))
 
   // the balance, signed in: reading (Pay not read yet), then what's owed
   const bal = panel.locator('.funds-balance')
@@ -265,11 +268,11 @@ try {
 
   // the amount is checked
   const amount = page.getByRole('textbox', { name: 'Amount in US dollars' })
-  const payBtn = page.getByRole('button', { name: 'Add funds by card' })
+  const payBtn = page.getByRole('button', { name: 'Pay by card' })
   const verdicts = {}
   for (const v of ['0.2', '20000', '5.555', 'abc', '7.25']) {
     await amount.fill(v)
-    const err = page.locator('.account-funds .error-text')
+    const err = panel.locator('.error-text')
     verdicts[v] = { enabled: await payBtn.isEnabled(), error: (await err.count()) ? await err.first().textContent() : null }
   }
   check(
@@ -281,7 +284,7 @@ try {
   // 390 px: the panel on the start screen
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
-  const phone1 = await fits390('.setup-funds')
+  const phone1 = await fits390('.step-card')
   check('390 px: the funds panel fits, no sideways scroll, its buttons 44 px tall', phone1.inside && phone1.tall && phone1.scroll <= 0, JSON.stringify(phone1))
   await page.setViewportSize({ width: 1280, height: 900 })
 
@@ -296,32 +299,36 @@ try {
     tab.url() === STRIPE && topups.length === 1 && topups[0].body.amount_micros === 7_250_000 && Object.keys(topups[0].body).length === 1 && /^[\w-]{20,}$/.test(topups[0].idem ?? '') && waiting,
     JSON.stringify({ tab: tab.url(), topups: topups.map((t) => ({ ...t, path: t.path.replace(accountId, '<account>') })), waiting })
   )
-  check('…and the again-link points at the same page', (await page.getByRole('link', { name: 'Open the payment page' }).getAttribute('href')) === STRIPE)
+  check('…and the again-link points at the same page', (await page.getByRole('link', { name: 'Open payment page' }).getAttribute('href')) === STRIPE)
   await tab.close()
 
   await create.and(page.locator(':enabled')).waitFor({ timeout: 60_000 })
   check('paid: the drive sees it by itself, the panel goes and Create is back', paid && !(await panel.count()) && (await create.isEnabled()), `looks ${looks}`)
 
   await create.click()
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
   step('drive created')
 
-  // ── the sidebar: Storage has Add funds
-  await page.waitForFunction(() => /Active/.test(document.querySelector('.sec-row[data-row="storage"] .sec-status')?.textContent ?? ''), null, { timeout: 60_000 })
-  const fundsRow = page.locator('.sec-row[data-row="funds"]')
-  await fundsRow.getByRole('button', { name: 'Add funds' }).click()
+  // ── Settings: Account and funds has Add funds
+  const settings = page.locator('.sidebar').getByRole('button', { name: 'Settings' })
+  const accountStatus = page.locator('#account .file-row-item dd').first()
+  await settings.click()
+  await page.waitForFunction(() => /Active/.test(document.querySelector('#account .file-row-item dd')?.textContent ?? ''), null, { timeout: 60_000 })
+  const fundsRow = page.locator('#account')
+  await fundsRow.getByRole('button', { name: 'Add funds', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add funds' })
+  const dialogBalance = dialog.locator('.funds-balance', { hasText: 'Balance' })
   await dialog.waitFor()
-  await dialog.locator('.funds-balance', { hasText: '$6.00' }).waitFor({ timeout: 15_000 }).catch(() => undefined)
+  await dialogBalance.filter({ hasText: '$6.00' }).waitFor({ timeout: 15_000 }).catch(() => undefined)
   const d1 = {
-    active: /is active/.test(await dialog.textContent()),
-    id: (await dialog.locator('.funds-id code').textContent()) === accountId,
-    form: await dialog.getByRole('button', { name: 'Add funds by card' }).isVisible(),
-    balance: await dialog.locator('.funds-balance').textContent().catch(() => null),
+    active: /Active/.test(await accountStatus.textContent()),
+    id: (await dialog.locator('.funds-id-value code').getAttribute('title')) === accountId,
+    form: await dialog.getByRole('button', { name: 'Pay by card' }).isVisible(),
+    balance: await dialogBalance.textContent().catch(() => null),
   }
-  check('sidebar: Add funds opens a dialog: the account active, its id, the card form, the balance read again once paid (still signed in)',
-    d1.active && d1.id && d1.form && /\$6\.00/.test(d1.balance ?? '') && /lasts about 3 weeks/.test(d1.balance ?? ''), JSON.stringify(d1))
+  check('Settings: Add funds opens a dialog: the account active, its id, the card form, the balance read again once paid (still signed in)',
+    d1.active && d1.id && d1.form && /\$6\.00/.test(d1.balance ?? '') && /about 3 weeks left/.test(d1.balance ?? ''), JSON.stringify(d1))
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
@@ -332,55 +339,50 @@ try {
   check('Escape closes it', !(await dialog.count()))
   await page.setViewportSize({ width: 1280, height: 900 })
 
-  // ── the read-only key (D54): registered on sign-in; the sidebar shows the balance it reads
-  const balRow = page.locator('.sec-row[data-row="balance"]')
+  // ── the read-only key (D54): registered on sign-in, and Settings shows the balance it reads
+  const balRow = page.locator('#account .file-row-item').filter({ has: page.locator('dt', { hasText: /^Balance$/ }) })
   const k1 = readKeys[0]
   check('signed in: the drive registers its read-only key: signed, a management key with account:read alone, no expiry',
     readKeys.length === 1 && k1.type === 'signed' && k1.purpose === 'mgmt' && JSON.stringify(k1.scopes) === '["account:read"]' && k1.products === undefined && k1.name === '0GDrive balance' && k1.expires_at === 0 && /^0x/.test(k1.signature ?? ''),
     JSON.stringify(readKeys.map((k) => ({ ...k, address: '…', signature: k.signature ? '…' : null, principal_id: '…', nonce: '…' }))))
   await balRow.getByText('$6.00').waitFor({ timeout: 30_000 }).catch(() => undefined)
   const row1 = await balRow.textContent().catch(() => null)
-  const storageSec = page.locator('.sidebar-sec[data-guide="storage"]')
-  await storageSec.locator('.sec-fold').click()
-  const summary = await storageSec.locator('.sec-summary').textContent().catch(() => null)
-  await storageSec.locator('.sec-fold').click()
-  check('the sidebar’s Storage shows the balance, read by that key: $6.00, lasts about 3 weeks; folded, “Active · $6.00”',
-    /\$6\.00/.test(row1 ?? '') && /lasts about 3 weeks/.test(row1 ?? '') && signedRead?.signer === k1.address && signedRead.fresh && /Active · \$6\.00/.test(summary ?? ''),
-    JSON.stringify({ row1, summary, signedRead: signedRead && { ...signedRead, signer: signedRead.signer === k1.address } }))
+  check('Settings shows the balance, read by that key: $6.00, about 3 weeks left',
+    /\$6\.00/.test(row1 ?? '') && /about 3 weeks left/.test(row1 ?? '') && signedRead?.signer === k1.address && signedRead.fresh,
+    JSON.stringify({ row1, signedRead: signedRead && { ...signedRead, signer: signedRead.signer === k1.address } }))
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('.nav-toggle').click()
   await page.waitForTimeout(400)
-  const phone4 = await fits390('.sidebar-sec[data-guide="storage"]')
-  const rowBox = await balRow.locator('.sec-balance').boundingBox().catch(() => null)
-  check('390 px: the balance fits the open sidebar, no sideways scroll', phone4.inside && phone4.scroll <= 0 && !!rowBox && rowBox.x + rowBox.width <= 390.5, JSON.stringify({ ...phone4, rowBox }))
-  await page.keyboard.press('Escape')
+  const phone4 = await fits390('#account')
+  const rowBox = await balRow.locator('dd').first().boundingBox().catch(() => null)
+  check('390 px: the balance fits Settings, no sideways scroll', phone4.inside && phone4.scroll <= 0 && !!rowBox && rowBox.x + rowBox.width <= 390.5, JSON.stringify({ ...phone4, rowBox }))
   await page.setViewportSize({ width: 1280, height: 900 })
 
   // ── after a reload: no sign-in; the dialog asks for one, and refuses another email's account
   signedRead = null
   await page.reload()
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 3 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 3 * 60_000 })
+  await settings.click()
   await balRow.getByText('$6.00').waitFor({ timeout: 60_000 }).catch(() => undefined)
   check('after a reload, not signed in: the balance still shows, read by the key alone (signed, no session)',
     /\$6\.00/.test((await balRow.textContent().catch(() => null)) ?? '') && signedRead?.signer === k1.address && signedRead.session === false,
     JSON.stringify({ row: await balRow.textContent().catch(() => null), signedRead: signedRead && { session: signedRead.session } }))
   // that key revoked (by its owner, at 0G): the next sign-in below registers the next one
   revokedReadKeys.add(k1.address.toLowerCase())
-  await page.locator('.sec-row[data-row="funds"]').getByRole('button', { name: 'Add funds' }).click()
+  await fundsRow.getByRole('button', { name: 'Add funds', exact: true }).click()
   await dialog.waitFor()
-  const asks = (await dialog.getByRole('textbox', { name: 'Email address' }).isVisible()) && !(await dialog.locator('.funds-balance').count()) && /To see your balance/.test(await dialog.textContent())
+  const asks = (await dialog.getByRole('textbox', { name: 'Email address' }).isVisible()) && !(await dialogBalance.count()) && /check your balance or add funds/.test(await dialog.textContent())
   otherAccount = true
   await dialog.getByRole('textbox', { name: 'Email address' }).fill('someone@0gdrive.test')
-  await dialog.getByRole('button', { name: 'Email me a code' }).click()
-  await dialog.getByRole('textbox', { name: 'Code from the email' }).fill('123456')
+  await dialog.getByRole('button', { name: 'Send code' }).click()
+  await dialog.getByRole('textbox', { name: 'Verification code' }).fill('123456')
   await dialog.getByRole('button', { name: 'Sign in' }).click()
-  const refused = await dialog.getByText('isn’t this drive’s').waitFor({ timeout: 30_000 }).then(() => true, () => false)
-  check('after a reload, Add funds asks to sign in, and refuses another email’s account', asks && refused && !(await dialog.getByRole('button', { name: 'Add funds by card' }).count()), JSON.stringify({ asks, refused }))
+  const refused = await dialog.getByText('belongs to a different 0G Storage account').waitFor({ timeout: 30_000 }).then(() => true, () => false)
+  check('after a reload, Add funds asks to sign in, and refuses another email’s account', asks && refused && !(await dialog.getByRole('button', { name: 'Pay by card' }).count()), JSON.stringify({ asks, refused }))
   otherAccount = false
-  await dialog.getByRole('textbox', { name: 'Code from the email' }).fill('123456')
+  await dialog.getByRole('textbox', { name: 'Verification code' }).fill('123456')
   await dialog.getByRole('button', { name: 'Sign in' }).click()
-  const form = await dialog.getByRole('button', { name: 'Add funds by card' }).waitFor({ timeout: 30_000 }).then(() => true, () => false)
+  const form = await dialog.getByRole('button', { name: 'Pay by card' }).waitFor({ timeout: 30_000 }).then(() => true, () => false)
   check('…signed in to the drive’s own account, the card form shows', form)
   await page.keyboard.press('Escape')
   signedRead = null
@@ -393,26 +395,30 @@ try {
   unfunded = true
   runwayDays = 2
   await page.reload()
-  const banner = page.locator('.stopped-banner')
+  const banner = page.locator('.standing-notice')
   await banner.waitFor({ timeout: 3 * 60_000 })
   const b1 = { text: /run out of funds/.test(await banner.textContent()), add: await banner.getByRole('button', { name: 'Add funds' }).isVisible() }
   await banner.getByRole('button', { name: 'Add funds' }).click()
   await dialog.waitFor()
-  b1.dialog = /can’t store files now/.test(await dialog.textContent())
+  b1.dialog = (await dialog.locator('.funds-id-value code').getAttribute('title')) === accountId
   await page.keyboard.press('Escape')
-  check('stopped: a banner says the account ran out of funds; its Add funds opens the dialog', b1.text && b1.add && b1.dialog, JSON.stringify(b1))
-  await balRow.getByText('about 2 days').waitFor({ timeout: 30_000 }).catch(() => undefined)
-  check('a balance lasting under a week shows as low', (await balRow.locator('.sec-balance.low').count()) === 1 && /lasts about 2 days/.test((await balRow.textContent().catch(() => null)) ?? ''),
-    await balRow.textContent().catch(() => null))
+  check('stopped: a banner says the account ran out of funds; its Add funds opens the dialog, with the account id', b1.text && b1.add && b1.dialog, JSON.stringify(b1))
 
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: 'stopped.txt', mimeType: 'text/plain', buffer: Buffer.from('not sent\n') }])
-  const told = await page.locator('.activity li', { hasText: 'Upload stopped' }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false)
-  const said = told ? await page.locator('.activity li', { hasText: 'Upload stopped' }).first().textContent() : ''
-  check('an upload is stopped before sending, and the log points at Add funds', told && /run out of funds/.test(said) && /Add funds/.test(said), said)
+  // uploads are paused before anything is picked: Upload files is off and says why, in the
+  // words of the notice, whose own Add funds is the way on
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  const paused = await page.getByRole('menuitem', { name: 'Upload files', exact: true }).evaluate((e) => {
+    const said = document.getElementById(e.getAttribute('aria-describedby') ?? '')?.textContent ?? ''
+    return { off: e.getAttribute('aria-disabled'), said, asNotice: said !== '' && document.getElementById('state-notice')?.textContent === said }
+  })
+  await page.keyboard.press('Escape')
+  paused.add = (await banner.getByRole('button', { name: 'Add funds' }).count()) === 1
+  const pickerOff = await page.locator('input.file-picker').isDisabled()
+  check('an upload is stopped before sending, and points at Add funds', paused.off === 'true' && /run out of funds/.test(paused.said) && paused.asNotice && paused.add && pickerOff, JSON.stringify({ ...paused, pickerOff }))
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
-  const phone3 = await fits390('.stopped-banner')
+  const phone3 = await fits390('.standing-notice')
   check('390 px: the banner fits, no sideways scroll, its buttons 44 px tall', phone3.inside && phone3.tall && phone3.scroll <= 0, JSON.stringify(phone3))
   await page.setViewportSize({ width: 1280, height: 900 })
 
@@ -420,13 +426,20 @@ try {
   const hidden = !(await banner.count())
   // serving again (the next read, ≤ 30 s), then a budget spent: the banner is back, with when it resets
   unfunded = false
-  await page.waitForFunction(() => /Active/.test(document.querySelector('.sec-row[data-row="storage"] .sec-status')?.textContent ?? ''), null, { timeout: 60_000 })
+  await settings.click()
+  await page.waitForFunction(() => /Active/.test(document.querySelector('#account .file-row-item dd')?.textContent ?? ''), null, { timeout: 60_000 })
+  // serving, the balance lasting under a week (2 days): a Low balance pill and notice
+  const lowPill = page.locator('.status-pill', { hasText: 'Low balance' })
+  await lowPill.waitFor({ timeout: 60_000 }).catch(() => undefined)
+  const low = { pill: await lowPill.count(), notice: await banner.textContent().catch(() => null), row: await balRow.textContent().catch(() => null) }
+  check('a balance lasting under a week shows as low: the Low balance pill and notice, about 2 days left in Settings',
+    low.pill === 1 && /will last about 2 days/.test(low.notice ?? '') && /about 2 days left/.test(low.row ?? ''), JSON.stringify(low))
   stopWith = { reason: 'key_budget', resetsAt: Math.floor(Date.now() / 1000) + 3 * 86400 }
   unfunded = true
-  await banner.waitFor({ timeout: 60_000 })
+  await banner.filter({ hasText: 'spending limit' }).waitFor({ timeout: 60_000 })
   const b2 = { text: await banner.textContent(), add: await banner.getByRole('button', { name: 'Add funds' }).count() }
   check('× hides it; serving again and stopped on a budget, it is back: when the budget resets, no Add funds',
-    hidden && /budget is spent until/.test(b2.text) && b2.add === 0, JSON.stringify({ hidden, ...b2 }))
+    hidden && /spending limit until/.test(b2.text) && b2.add === 0, JSON.stringify({ hidden, ...b2 }))
 } catch (e) {
   check('run completed', false, e.message.split('\n').slice(0, 6).join(' | '))
 } finally {

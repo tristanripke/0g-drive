@@ -67,9 +67,9 @@ async function run(engine, label, viewport) {
     await frame.fill('textarea', q)
     await frame.press('textarea', 'Enter')
     const turn = frame.locator('.turn').nth(before)
-    await turn.locator('.error').waitFor({ timeout: 30_000 })
+    await turn.locator('.as-err').waitFor({ timeout: 30_000 })
     await frame.page().waitForTimeout(1500) // the follow-up key check lands
-    return (await turn.locator('.error').textContent()).trim()
+    return (await turn.locator('.as-err').textContent()).trim()
   }
   try {
     console.log(`${at()} ---- ${label}`)
@@ -102,8 +102,8 @@ async function run(engine, label, viewport) {
     await frame.fill('textarea', 'How do I share a file?')
     await frame.press('textarea', 'Enter')
     await frame.locator('.setup').waitFor({ timeout: 30_000 }).catch(() => {})
-    const setupError = (await frame.locator('.setup .error').textContent({ timeout: 10_000 }).catch(() => '')) ?? ''
-    check(`${label}: a key the Router refuses goes back to setup, with the message`, !(await showsChat(frame)) && /refused/.test(setupError), JSON.stringify(setupError))
+    const setupError = (await frame.locator('.setup .as-err').textContent({ timeout: 10_000 }).catch(() => '')) ?? ''
+    check(`${label}: a key the Router refuses goes back to setup, with the message`, !(await showsChat(frame)) && /rejected/.test(setupError), JSON.stringify(setupError))
     const gone = await frame.evaluate(() => ({ ls: localStorage.getItem('0gassist:key'), cookie: document.cookie }))
     check(`${label}: …and both copies are removed`, gone.ls === null && !gone.cookie.includes('0gassist_key'), JSON.stringify(gone))
 
@@ -112,8 +112,8 @@ async function run(engine, label, viewport) {
     await frame.fill('input[type=password]', KEY)
     await frame.getByRole('button', { name: 'Save key' }).click()
     await frame.locator('textarea').waitFor({ timeout: 30_000 })
-    await frame.getByRole('button', { name: 'Assistant settings' }).click()
-    await frame.getByRole('menuitem', { name: 'Forget API key' }).click()
+    await frame.getByRole('button', { name: 'Assistant menu' }).click()
+    await frame.getByRole('menuitem', { name: 'Remove API key' }).click()
     await context.close()
     ;({ context, page, frame } = await launch())
     check(`${label}: Forget API key: after a restart it asks for a key`, !(await showsChat(frame)))

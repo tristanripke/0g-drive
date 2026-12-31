@@ -109,7 +109,7 @@ try {
         '',
       ].map((r) => modelErrorReason(r))
     })
-    const want = [/^not enough memory/, /^not enough memory/, /^not enough storage/, /^couldn’t download/, /^couldn’t download/, /^this browser can’t run/, /^something else entirely$/, /^unknown reason$/]
+    const want = [/^not enough memory/, /^not enough memory/, /^not enough storage/, /^could not download/, /^could not download/, /^this browser cannot run/, /^something else entirely$/, /^unknown reason$/]
     check('reasons map to memory / storage / download / WebAssembly, the raw text kept', mapped.every((m, i) => want[i].test(m)), mapped.join(' | ').slice(0, 400))
   }
 
@@ -117,14 +117,18 @@ try {
   await connectExtension(page)
   // setup: an email sign-in to 0G Storage, then 3 signatures
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
-  const line = page.locator('.sec-item', { hasText: 'Models failed to load' })
+  // the settings line: Settings, Search and on-device AI
+  await page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true }).click()
+  const line = page.locator('#search dd.muted', { hasText: 'Smart search models failed to load' })
   await line.waitFor({ timeout: 4 * 60_000 })
   const text = await line.textContent()
-  check('settings line: "Models failed to load (couldn’t download the models — …)"', /Models failed to load \(couldn’t download the models/.test(text), text.slice(0, 200))
+  check('settings line: "Smart search models failed to load (could not download the models: …)"', /models failed to load \(could not download the models/i.test(text), text.slice(0, 200))
+  // the nav item adds "1 failed" to its name after the failure
+  await page.locator('.sidebar').getByRole('button', { name: /^Activity/ }).click()
   const act = await page.locator('.activity li', { hasText: 'Smart search models failed to load' }).first().textContent({ timeout: 10_000 }).catch(() => '')
-  check('Activity says the same (readable on phones)', /couldn’t download the models/.test(act), act.slice(0, 200))
+  check('Activity says the same (readable on phones)', /could not download the models/.test(act), act.slice(0, 200))
 } catch (err) {
   check('run completed', false, err.message.split('\n')[0])
 } finally {
