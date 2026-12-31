@@ -13,6 +13,11 @@ const STORE = 'files'
 const MAX_TOTAL_BYTES = 1024 * 1024 * 1024 // 1 GB
 export const FILE_CACHE_MAX_BYTES = 100 * 1024 * 1024 // per file
 const TOUCH_AFTER_MS = 60 * 60_000
+const PRUNE_EVERY_BYTES = 64 * 1024 * 1024
+const PRUNE_EVERY_WRITES = 20
+
+let bytesSincePrune = 0
+let writesSincePrune = 0
 
 interface Cached {
   key: string
@@ -109,7 +114,13 @@ export async function cacheFile(key: string, data: Uint8Array): Promise<void> {
       usedAt: Date.now(),
     } satisfies Cached)
     await done(tx)
-    await prune(d)
+    bytesSincePrune += blob.size
+    writesSincePrune++
+    if (bytesSincePrune >= PRUNE_EVERY_BYTES || writesSincePrune >= PRUNE_EVERY_WRITES) {
+      bytesSincePrune = 0
+      writesSincePrune = 0
+      await prune(d)
+    }
   } catch {
     // quota exceeded etc. — the next read just downloads again
   }

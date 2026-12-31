@@ -95,6 +95,7 @@ export default defineConfig({
     }),
   ],
   resolve: {
+    dedupe: ['@noble/curves', '@noble/hashes'],
     alias: [
       // fs stubs — SDK imports fs but browser code paths never call it
       { find: 'node:fs/promises', replacement: fsPromisesStub },
@@ -104,6 +105,21 @@ export default defineConfig({
   },
   build: {
     target: 'esnext',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/') || id.includes('node_modules/scheduler')) {
+            return 'vendor-react'
+          }
+          if (id.includes('node_modules/ethers')) {
+            return 'vendor-ethers'
+          }
+          if (id.includes('node_modules/@noble/')) {
+            return 'vendor-crypto'
+          }
+        },
+      },
+    },
   },
   optimizeDeps: {
     // pre-bundle the lazily imported AI/PDF libraries up front: discovering

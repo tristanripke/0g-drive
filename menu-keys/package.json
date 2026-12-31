@@ -1,0 +1,18 @@
+{
+  "name": "@0gdrive/menu-keys",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "The keyboard of a menu (WAI-ARIA menu pattern), shared by the drive and the assistant",
+  "type": "module",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "check": "tsc -p tsconfig.json"
+  }
+}

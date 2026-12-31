@@ -54,7 +54,11 @@ async function deriveKey(masterKey: Uint8Array): Promise<CryptoKey> {
   )
 }
 
-const notify = () => listeners.forEach((l) => l())
+const notify = () => {
+  listeners.forEach((l) => {
+    l()
+  })
+}
 
 /** The pending entries, by file id. */
 export function pendingSearch(): ReadonlyMap<string, PendingSearchEntry> {
