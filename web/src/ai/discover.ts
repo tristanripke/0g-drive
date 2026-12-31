@@ -73,20 +73,205 @@ export interface Found {
   centre: Float32Array
 }
 
-// ─── Grouping ─────────────────────────────────────────────────────────
+// Grouping and incremental flat similarity matrix
 
 const unit = (v: ArrayLike<number>): Float32Array => {
-  const out = Float32Array.from(v)
+  const len = v.length
+  const out = new Float32Array(len)
   let n = 0
-  for (const x of out) n += x * x
-  n = Math.sqrt(n) || 1
-  for (let i = 0; i < out.length; i++) out[i] /= n
+  for (let i = 0; i < len; i++) {
+    const raw = v[i]
+    const x = Number.isFinite(raw) ? raw : 0
+    out[i] = x
+    n += x * x
+  }
+  const scale = n > 0 ? 1 / Math.sqrt(n) : 0
+  if (scale > 0) {
+    for (let i = 0; i < len; i++) out[i] *= scale
+  }
   return out
 }
-const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => {
-  let s = 0
-  for (let i = 0; i < a.length; i++) s += a[i] * b[i]
-  return s
+
+const dot4 = (a: ArrayLike<number>, b: ArrayLike<number>): number => {
+  const len = Math.min(a.length, b.length)
+  let s0 = 0
+  let s1 = 0
+  let s2 = 0
+  let s3 = 0
+  let i = 0
+  const limit = len - 3
+  for (; i < limit; i += 4) {
+    s0 += a[i] * b[i]
+    s1 += a[i + 1] * b[i + 1]
+    s2 += a[i + 2] * b[i + 2]
+    s3 += a[i + 3] * b[i + 3]
+  }
+  let sum = s0 + s1 + s2 + s3
+  for (; i < len; i++) sum += a[i] * b[i]
+  return Number.isFinite(sum) ? sum : 0
+}
+
+/** Flat N x N Float32Array similarity cache keyed by file signature for incremental updates. */
+export class SimilarityMatrixCache {
+  private indexByKey = new Map<string, number>()
+  private matrix = new Float32Array(0)
+  private count = 0
+
+  compute(
+    files: readonly { id: string; search?: SearchEntry }[],
+    like: readonly Float32Array[],
+    shift: readonly number[]
+  ): Float32Array {
+    const n = files.length
+    if (n === 0) {
+      this.indexByKey.clear()
+      this.matrix = new Float32Array(0)
+      this.count = 0
+      return this.matrix
+    }
+    const nextKeys: string[] = new Array(n)
+    const oldIndex: Int32Array = new Int32Array(n)
+    let allSame = n === this.count
+    for (let i = 0; i < n; i++) {
+      const s = files[i].search
+      const key = `${files[i].id}:${s?.v ?? 1}:${s?.e ?? ''}:${s?.w ?? ''}`
+      nextKeys[i] = key
+      const prev = this.indexByKey.get(key)
+      oldIndex[i] = prev === undefined ? -1 : prev
+      if (allSame && prev !== i) allSame = false
+    }
+    if (allSame) return this.matrix
+
+    const prevMatrix = this.matrix
+    const prevN = this.count
+    const next = new Float32Array(n * n)
+    for (let i = 0; i < n; i++) {
+      const oi = oldIndex[i]
+      const rowOff = i * n
+      next[rowOff + i] = 1 - 2 * shift[i]
+      const ai = like[i]
+      const si = shift[i]
+      for (let j = i + 1; j < n; j++) {
+        const oj = oldIndex[j]
+        const val =
+          oi >= 0 && oj >= 0
+            ? prevMatrix[oi * prevN + oj]
+            : dot4(ai, like[j]) - si - shift[j]
+        next[rowOff + j] = val
+        next[j * n + i] = val
+      }
+    }
+    this.indexByKey.clear()
+    for (let i = 0; i < n; i++) this.indexByKey.set(nextKeys[i], i)
+    this.matrix = next
+    this.count = n
+    return next
+  }
+
+  clear(): void {
+    this.indexByKey.clear()
+    this.matrix = new Float32Array(0)
+    this.count = 0
+  }
+}
+
+/** Average-linkage hierarchical clustering via Nearest-Neighbor Chain over a flat similarity matrix. */
+export function clusterByAverageLinkage(
+  n: number,
+  baseSim: Float32Array,
+  link: number = DISCOVER.link
+): number[][] {
+  if (n <= 0) return []
+  const sim = new Float32Array(baseSim)
+  const active = new Uint8Array(n).fill(1)
+  const done = new Uint8Array(n)
+  const members: (number[] | null)[] = new Array(n)
+  const sizes = new Int32Array(n).fill(1)
+  for (let i = 0; i < n; i++) members[i] = [i]
+
+  const chain: number[] = []
+  const inChain = new Int32Array(n).fill(-1)
+  let scanStart = 0
+
+  const findBestPartner = (u: number): { partner: number; score: number } => {
+    const rowOff = u * n
+    let bestP = -1
+    let bestS = -Infinity
+    for (let j = 0; j < n; j++) {
+      if (j === u || !active[j]) continue
+      const s = sim[rowOff + j]
+      if (!Number.isFinite(s)) continue
+      if (s > bestS) {
+        bestS = s
+        bestP = j
+      }
+    }
+    return { partner: bestP, score: bestS }
+  }
+
+  const mergePair = (u: number, v: number) => {
+    const bi = Math.min(u, v)
+    const bj = Math.max(u, v)
+    const a = sizes[bi]
+    const b = sizes[bj]
+    const inv = 1 / (a + b)
+    const rowBi = bi * n
+    const rowBj = bj * n
+    for (let k = 0; k < n; k++) {
+      if (!active[k] || k === bi || k === bj) continue
+      const s = (a * sim[rowBi + k] + b * sim[rowBj + k]) * inv
+      sim[rowBi + k] = s
+      sim[k * n + bi] = s
+    }
+    const left = members[bi]
+    const right = members[bj]
+    if (left && right) members[bi] = left.concat(right)
+    members[bj] = null
+    sizes[bi] = a + b
+    sizes[bj] = 0
+    active[bj] = 0
+    done[bj] = 1
+  }
+
+  for (;;) {
+    if (chain.length === 0) {
+      while (scanStart < n && (!active[scanStart] || done[scanStart])) scanStart++
+      if (scanStart >= n) break
+      chain.push(scanStart)
+      inChain[scanStart] = 0
+    }
+
+    const u = chain[chain.length - 1]
+    const { partner: v, score } = findBestPartner(u)
+    if (v < 0 || score < link) {
+      // Reducibility guarantees no future merge can raise similarity with u above `link`.
+      chain.pop()
+      inChain[u] = -1
+      done[u] = 1
+      continue
+    }
+
+    const existingPos = inChain[v]
+    if (existingPos >= 0) {
+      // Reciprocal nearest neighbor (or tie cycle): pop from existingPos..end and merge u & v.
+      while (chain.length > existingPos) {
+        const popped = chain.pop()
+        if (popped !== undefined) inChain[popped] = -1
+      }
+      mergePair(u, v)
+      continue
+    }
+
+    inChain[v] = chain.length
+    chain.push(v)
+  }
+
+  const groups: number[][] = []
+  for (let i = 0; i < n; i++) {
+    const g = members[i]
+    if (g) groups.push(g)
+  }
+  return groups
 }
 
 /** Text files with their own text read (not photos, not known by name alone). */
@@ -98,63 +283,63 @@ export const groupable = (f: DiscoverFile) => !!f.search?.e && !!f.search.t && !
  * that is nearly one of them is left out; one inside a broad one (blockchain
  * papers among Research papers) is still suggested.
  */
-export function discover(all: DiscoverFile[], inCategory: (id: string) => string[], sizeOf: (category: string) => number): Found[] {
-  const files = all
+export function discover(
+  all: DiscoverFile[],
+  inCategory: (id: string) => string[],
+  sizeOf: (category: string) => number,
+  simCache?: SimilarityMatrixCache
+): Found[] {
+  const candidatesFiles = all
     .filter(groupable)
     .sort((a, b) => (b.uploadedAt ?? 0) - (a.uploadedAt ?? 0))
     .slice(0, DISCOVER.maxFiles)
+
+  const files: DiscoverFile[] = []
+  const like: Float32Array[] = []
+  const vecs: Float32Array[] = []
+  const shift: number[] = []
+  for (const f of candidatesFiles) {
+    const search = f.search
+    if (!search?.e) continue
+    const lk = likenessOf(search)
+    if (!lk || lk.length === 0) continue
+    files.push(f)
+    like.push(lk)
+    vecs.push(unit(dequantize(search.e)))
+    shift.push(likenessShift(search))
+  }
+
   const n = files.length
   if (n < DISCOVER.minFiles) return []
-  // compared by likeness (meaning less what all text shares: D43); named by what they're about (e)
-  const like = files.map((f) => likenessOf(f.search!)!)
-  const vecs = files.map((f) => unit(dequantize(f.search!.e!)))
-  const shift = files.map((f) => likenessShift(f.search!))
 
-  // average linkage, by Lance–Williams: merging A and B, s(A∪B, C) = (|A| s(A,C) + |B| s(B,C)) / (|A| + |B|)
-  const sim: Float32Array[] = like.map((a, i) => Float32Array.from(like, (b, j) => dot(a, b) - shift[i] - shift[j]))
-  const members: (number[] | null)[] = files.map((_, i) => [i])
-  for (;;) {
-    let best = -Infinity
-    let bi = -1
-    let bj = -1
-    for (let i = 0; i < n; i++) {
-      if (!members[i]) continue
-      for (let j = i + 1; j < n; j++) {
-        if (members[j] && sim[i][j] > best) {
-          best = sim[i][j]
-          bi = i
-          bj = j
-        }
-      }
-    }
-    if (bi < 0 || best < DISCOVER.link) break
-    const a = members[bi]!.length
-    const b = members[bj]!.length
-    for (let k = 0; k < n; k++) {
-      if (!members[k] || k === bi || k === bj) continue
-      const s = (a * sim[bi][k] + b * sim[bj][k]) / (a + b)
-      sim[bi][k] = s
-      sim[k][bi] = s
-    }
-    members[bi] = [...members[bi]!, ...members[bj]!]
-    members[bj] = null
-  }
+  const cache = simCache ?? new SimilarityMatrixCache()
+  const baseSim = cache.compute(files, like, shift)
+  const groups = clusterByAverageLinkage(n, baseSim, DISCOVER.link)
 
   const terms = files.map(termsOf)
   const df = new Map<string, number>()
   for (const ts of terms) for (const t of ts) df.set(t, (df.get(t) ?? 0) + 1)
 
   const out: Found[] = []
-  for (const group of members) {
-    if (!group || group.length < DISCOVER.minFiles) continue
+  for (const group of groups) {
+    if (group.length < DISCOVER.minFiles) continue
     const ids = group.map((i) => files[i].id)
     // nearly a category already: nothing new to suggest
     const counts = new Map<string, number>()
     for (const id of ids) for (const c of inCategory(id)) counts.set(c, (counts.get(c) ?? 0) + 1)
     if ([...counts].some(([c, k]) => k / (ids.length + sizeOf(c) - k) >= DISCOVER.overlap)) continue
-    const centre = new Float32Array(vecs[0].length)
-    for (const i of group) vecs[i].forEach((x, k) => (centre[k] += x))
-    out.push({ key: [...ids].sort().join(','), fileIds: ids, candidates: candidates(group, terms, df, n), centre: unit(centre) })
+    const dim = vecs[0].length
+    const centre = new Float32Array(dim)
+    for (const i of group) {
+      const v = vecs[i]
+      for (let k = 0; k < dim; k++) centre[k] += v[k]
+    }
+    out.push({
+      key: ids.toSorted().join(','),
+      fileIds: ids,
+      candidates: candidates(group, terms, df, n),
+      centre: unit(centre),
+    })
   }
   return out.sort((a, b) => b.fileIds.length - a.fileIds.length)
 }
@@ -226,7 +411,7 @@ function candidates(group: number[], terms: Set<string>[], df: Map<string, numbe
   const need = Math.max(2, Math.ceil(group.length * DISCOVER.nameShare))
   return [...tf]
     .filter(([, k]) => k >= need)
-    .map(([t, k]) => ({ t, s: (k / group.length) * Math.log(n / df.get(t)!) }))
+    .map(([t, k]) => ({ t, s: (k / group.length) * Math.log(n / (df.get(t) ?? 1)) }))
     .sort((a, b) => b.s - a.s)
     .slice(0, DISCOVER.candidates)
     .map((x) => x.t)
@@ -263,9 +448,9 @@ export function candidateFits(found: Found, vecs: ArrayLike<number>[], people: A
     .map((t, i) => {
       if (!vecs[i]) return { t, fit: -1, person: 1 }
       const v = unit(vecs[i])
-      const sims = pv.map((p) => dot(v, p)).sort((a, b) => b - a)
+      const sims = pv.map((p) => dot4(v, p)).sort((a, b) => b - a)
       const person = sims.length ? sims.slice(0, 3).reduce((a, b) => a + b, 0) / Math.min(3, sims.length) : 0
-      return { t, fit: dot(found.centre, v), person }
+      return { t, fit: dot4(found.centre, v), person }
     })
     .sort((a, b) => b.fit - a.fit)
 }

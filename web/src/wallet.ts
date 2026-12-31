@@ -1,152 +1,54 @@
-import { ethers } from 'ethers'
+import { BrowserProvider, formatEther, type JsonRpcSigner } from 'ethers'
 import type { NetworkConfig } from '@0gdrive/core'
-import { isTouchDevice } from './OpenInWallet'
-import { WALLETCONNECT_ID, setWalletConnectNetwork, walletConnectAvailable, walletConnectOption } from './walletConnect'
+import { t } from './i18n'
+import { setWalletConnectNetwork } from './walletConnect'
+import { extractWalletErrorMessage, walletErrorCode } from './walletErrors'
+import {
+  chooseWallet,
+  hasExtension,
+  hasWallet,
+  isWalletDisconnected,
+  LAST_WALLET_KEY,
+  lastUsedWallet,
+  pickerMode,
+  pickerOpen,
+  resolvePicker,
+  setWalletDisconnected,
+  subscribePicker,
+  subscribeWallets,
+  walletOptions,
+  walletSnapshot,
+  type Eip1193,
+  type PickerMode,
+  type WalletOption,
+} from './walletDiscovery'
 
-/** An EIP-1193 wallet provider (an extension's `window.ethereum`). */
-export interface Eip1193 {
-  request(args: { method: string; params?: unknown[] }): Promise<unknown>
-  on?(event: string, handler: (arg: never) => void): void
-  removeListener?(event: string, handler: (arg: never) => void): void
-  isMetaMask?: boolean
-}
-
-declare global {
-  interface Window {
-    ethereum?: Eip1193
-  }
+export {
+  chooseWallet,
+  extractWalletErrorMessage,
+  hasExtension,
+  hasWallet,
+  isWalletDisconnected,
+  lastUsedWallet,
+  pickerMode,
+  pickerOpen,
+  resolvePicker,
+  setWalletDisconnected,
+  subscribePicker,
+  subscribeWallets,
+  walletErrorCode,
+  walletOptions,
+  walletSnapshot,
+  type Eip1193,
+  type PickerMode,
+  type WalletOption,
 }
 
 export interface WalletState {
   address: string
   balance: string // 0G
   chainId: number
-  signer: ethers.JsonRpcSigner
-}
-
-// ─── Discovery (EIP-6963) ─────────────────────────────────────────────
-// Each installed extension announces itself, so with several installed the
-// user picks one instead of getting whichever claimed window.ethereum.
-// Wallets that don't announce still work through window.ethereum.
-// WalletConnect (a wallet app on a phone) is listed after them.
-
-export interface WalletOption {
-  id: string // EIP-6963 rdns (e.g. io.metamask), 'injected', or 'walletconnect'
-  name: string
-  hint?: string // a line under the name
-  icon?: string // data:image/… URI from the wallet itself
-  provider: Eip1193
-}
-
-interface AnnounceDetail {
-  info: { uuid: string; name: string; icon: string; rdns: string }
-  provider: Eip1193
-}
-
-const announced = new Map<string, WalletOption>()
-const changeListeners = new Set<() => void>()
-let snapshot: WalletOption[] = []
-const LAST_KEY = '0gdrive:wallet'
-
-export function lastUsedWallet(): string | null {
-  try {
-    return localStorage.getItem(LAST_KEY)
-  } catch {
-    return null
-  }
-}
-
-function rebuild(notify = true): void {
-  const list = [...announced.values()]
-  if (list.length === 0 && typeof window !== 'undefined' && window.ethereum) {
-    list.push({ id: 'injected', name: window.ethereum.isMetaMask ? 'MetaMask' : 'Browser wallet', provider: window.ethereum })
-  }
-  const last = lastUsedWallet()
-  list.sort((a, b) => Number(b.id === last) - Number(a.id === last) || a.name.localeCompare(b.name))
-  if (walletConnectAvailable()) {
-    const wc = { ...walletConnectOption, hint: isTouchDevice() ? 'MetaMask, Trust, Binance… app' : 'Scan with your phone’s wallet' }
-    if (last === WALLETCONNECT_ID) list.unshift(wc)
-    else list.push(wc)
-  }
-  snapshot = list
-  if (notify) changeListeners.forEach((l) => l())
-}
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('eip6963:announceProvider', (e) => {
-    const { info, provider } = (e as CustomEvent<AnnounceDetail>).detail ?? {}
-    if (!info?.rdns || typeof info.name !== 'string' || typeof provider?.request !== 'function') return
-    announced.set(info.rdns, {
-      id: info.rdns,
-      name: info.name.slice(0, 40),
-      // only image data URIs: an <img> can't run script from those
-      icon: typeof info.icon === 'string' && info.icon.startsWith('data:image/') ? info.icon : undefined,
-      provider,
-    })
-    rebuild()
-  })
-  window.dispatchEvent(new Event('eip6963:requestProvider'))
-  rebuild()
-}
-
-/** Installed wallets, the last-used one first, then WalletConnect. */
-export function walletOptions(): WalletOption[] {
-  // a wallet that injects window.ethereum after this module loaded
-  if (!hasExtension() && typeof window !== 'undefined' && window.ethereum) rebuild(false)
-  return snapshot
-}
-
-/** A wallet in this browser (extension, or a wallet app's own browser). */
-export function hasExtension(): boolean {
-  return snapshot.some((o) => o.id !== WALLETCONNECT_ID)
-}
-
-/** walletOptions() without the late-injection check, for useSyncExternalStore. */
-export function walletSnapshot(): WalletOption[] {
-  return snapshot
-}
-
-export function subscribeWallets(listener: () => void): () => void {
-  changeListeners.add(listener)
-  return () => changeListeners.delete(listener)
-}
-
-export function hasWallet(): boolean {
-  return walletOptions().length > 0
-}
-
-// ─── Choosing one ─────────────────────────────────────────────────────
-// chooseWallet() resolves directly with one wallet installed; with several
-// it opens <WalletPicker> and resolves with the choice (null if dismissed).
-
-let pending: ((w: WalletOption | null) => void) | null = null
-const pickerListeners = new Set<() => void>()
-
-export function chooseWallet(): Promise<WalletOption | null> {
-  const options = walletOptions()
-  if (options.length <= 1) return Promise.resolve(options[0] ?? null)
-  pending?.(null)
-  return new Promise((resolve) => {
-    pending = resolve
-    pickerListeners.forEach((l) => l())
-  })
-}
-
-export function pickerOpen(): boolean {
-  return pending !== null
-}
-
-export function subscribePicker(listener: () => void): () => void {
-  pickerListeners.add(listener)
-  return () => pickerListeners.delete(listener)
-}
-
-/** Called by <WalletPicker>. */
-export function resolvePicker(choice: WalletOption | null): void {
-  const resolve = pending
-  pending = null
-  pickerListeners.forEach((l) => l())
-  resolve?.(choice)
+  signer: JsonRpcSigner
 }
 
 // ─── The active wallet ────────────────────────────────────────────────
@@ -154,8 +56,16 @@ export function resolvePicker(choice: WalletOption | null): void {
 let active: Eip1193 | null = null
 const accountHandlers = new Set<(accounts: string[]) => void>()
 const chainHandlers = new Set<(chainId: string) => void>()
-const onAccounts = (a: string[]) => accountHandlers.forEach((h) => h(a))
-const onChain = (c: string) => chainHandlers.forEach((h) => h(c))
+const onAccounts = (a: string[]) => {
+  accountHandlers.forEach((h) => {
+    h(a)
+  })
+}
+const onChain = (c: string) => {
+  chainHandlers.forEach((h) => {
+    h(c)
+  })
+}
 
 /** Make `option` the wallet the app talks to, and remember it. */
 export function selectWallet(option: WalletOption): Eip1193 {
@@ -167,7 +77,7 @@ export function selectWallet(option: WalletOption): Eip1193 {
     active.on?.('chainChanged', onChain as never)
   }
   try {
-    localStorage.setItem(LAST_KEY, option.id)
+    localStorage.setItem(LAST_WALLET_KEY, option.id)
   } catch {
     // per-browser convenience only
   }
@@ -181,69 +91,73 @@ export function activeProvider(): Eip1193 | null {
 
 /** Pick a wallet (if several), connect it and switch it to `network`. */
 export async function connectWallet(
-  network: NetworkConfig
+  network: NetworkConfig,
+  options?: { pickerMode?: PickerMode }
 ): Promise<WalletState | null> {
   if (!hasWallet()) {
-    throw new Error('No Ethereum wallet detected. Install a wallet extension such as MetaMask or Rabby to use 0GDrive.')
+    throw new Error(t('wallet.err.noWallet'))
   }
   setWalletConnectNetwork(network)
-  const option = await chooseWallet()
+  const option = await chooseWallet(options?.pickerMode ?? 'inline')
   if (!option) return null
   const eth = selectWallet(option)
-  const provider = new ethers.BrowserProvider(eth)
+  const provider = new BrowserProvider(eth)
   await provider.send('eth_requestAccounts', [])
-  setDisconnected(false)
+  setWalletDisconnected(false)
   await ensureNetwork(network, eth, provider)
   // a fresh provider: ethers fails every call on the old one once the chain has moved
-  const signer = await new ethers.BrowserProvider(eth).getSigner()
+  const signer = await new BrowserProvider(eth).getSigner()
   return await readWalletState(signer, network)
-}
-
-// ─── Staying connected, switching, disconnecting ──────────────────────
-// Any change of wallet or account reloads the page: everything the app
-// holds belongs to one account (drive, key, recovery state, open dialogs,
-// uploads), and a fresh page is the one reset that can't miss any of it.
-// The reload then reconnects quietly (reconnectWallet).
-
-const DISCONNECTED_KEY = '0gdrive:disconnected'
-
-function setDisconnected(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(DISCONNECTED_KEY, '1')
-    else localStorage.removeItem(DISCONNECTED_KEY)
-  } catch {
-    // per-browser convenience only
-  }
 }
 
 /**
  * Reconnect the last-used wallet without a prompt, if it still lets this
  * site see an account (eth_accounts never opens the wallet) and is on
- * `network` (switching would prompt — that's left to "Connect wallet").
- * Null after "Disconnect", or when there's nothing to reconnect.
+ * `network`. Returns immediately without blocking on provider.getBalance();
+ * the caller refreshes the 0G balance in the background after adoptWallet.
  */
 export async function reconnectWallet(network: NetworkConfig): Promise<WalletState | null> {
-  try {
-    if (localStorage.getItem(DISCONNECTED_KEY)) return null
-  } catch {
-    return null
-  }
+  if (isWalletDisconnected()) return null
   const last = lastUsedWallet()
   if (!last) return null
   setWalletConnectNetwork(network)
   let option = walletOptions().find((o) => o.id === last)
   if (!option) {
-    // extensions announce themselves just after the page loads
-    await new Promise((r) => setTimeout(r, 300))
-    option = walletOptions().find((o) => o.id === last)
+    // extensions announce themselves just after the page loads; resolve as soon
+    // as the remembered wallet appears, capped at 300 ms
+    option = await new Promise<WalletOption | undefined>((resolve) => {
+      let done = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const finish = (found: WalletOption | undefined) => {
+        if (done) return
+        done = true
+        if (timer !== undefined) clearTimeout(timer)
+        off()
+        resolve(found)
+      }
+      const check = () => {
+        const match = walletOptions().find((o) => o.id === last)
+        if (match) finish(match)
+      }
+      const off = subscribeWallets(check)
+      timer = setTimeout(() => finish(walletOptions().find((o) => o.id === last)), 300)
+      check()
+    })
   }
   if (!option) return null
   const accounts = (await option.provider.request({ method: 'eth_accounts' })) as string[] | undefined
   if (!accounts?.length) return null
-  if (Number(await option.provider.request({ method: 'eth_chainId' })) !== network.chainId) return null
+  const chainId = Number(await option.provider.request({ method: 'eth_chainId' }))
+  if (chainId !== network.chainId) return null
   const eth = selectWallet(option)
-  const signer = await new ethers.BrowserProvider(eth).getSigner(accounts[0])
-  return await readWalletState(signer, network)
+  const signer = await new BrowserProvider(eth).getSigner(accounts[0])
+  const address = await signer.getAddress()
+  return {
+    address,
+    balance: '',
+    chainId,
+    signer,
+  }
 }
 
 /**
@@ -268,8 +182,8 @@ export async function switchWallet(network: NetworkConfig, current: string): Pro
   if (!accounts?.length) return false
   if (option.provider === active && accounts[0].toLowerCase() === current.toLowerCase()) return false
   const eth = selectWallet(option)
-  await ensureNetwork(network, eth, new ethers.BrowserProvider(eth))
-  setDisconnected(false)
+  await ensureNetwork(network, eth, new BrowserProvider(eth))
+  setWalletDisconnected(false)
   location.reload()
   return true
 }
@@ -277,7 +191,7 @@ export async function switchWallet(network: NetworkConfig, current: string): Pro
 /** Forget the connection on this device (and in the wallet, where it lets
  *  a site do that), then reload to the start screen. */
 export async function disconnectWallet(): Promise<void> {
-  setDisconnected(true)
+  setWalletDisconnected(true)
   try {
     await active?.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] })
   } catch {
@@ -287,21 +201,19 @@ export async function disconnectWallet(): Promise<void> {
 }
 
 export async function readWalletState(
-  signer: ethers.JsonRpcSigner,
+  signer: JsonRpcSigner,
   network: NetworkConfig
 ): Promise<WalletState> {
   const address = await signer.getAddress()
-  const provider = signer.provider as ethers.BrowserProvider
+  const provider = signer.provider as BrowserProvider
   const networkInfo = await provider.getNetwork()
   const balanceWei = await provider.getBalance(address)
   if (Number(networkInfo.chainId) !== network.chainId) {
-    throw new Error(
-      `Wallet is on chain ${networkInfo.chainId}, expected ${network.chainId} (${network.chainName}).`
-    )
+    throw new Error(t('wallet.err.wrongNetwork', { name: network.chainName, chainId: network.chainId }))
   }
   return {
     address,
-    balance: ethers.formatEther(balanceWei),
+    balance: formatEther(balanceWei),
     chainId: Number(networkInfo.chainId),
     signer,
   }
@@ -310,7 +222,7 @@ export async function readWalletState(
 async function ensureNetwork(
   network: NetworkConfig,
   eth: Eip1193,
-  provider: ethers.BrowserProvider
+  provider: BrowserProvider
 ): Promise<void> {
   const current = await provider.getNetwork()
   if (Number(current.chainId) === network.chainId) return
@@ -331,7 +243,7 @@ async function ensureNetwork(
             chainName: network.chainName,
             nativeCurrency: network.nativeCurrency,
             rpcUrls: [network.rpcUrl],
-            blockExplorerUrls: [network.explorerTxUrl.replace(/\/tx\/$/, '')],
+            blockExplorerUrls: [network.explorerTxUrl.replace(/\/tx\/?$/, '')],
           },
         ],
       })
@@ -341,13 +253,64 @@ async function ensureNetwork(
   }
 }
 
-/** Account changes in the active wallet (follows a later wallet switch). */
-export function onAccountsChanged(handler: (accounts: string[]) => void): () => void {
-  accountHandlers.add(handler)
-  return () => accountHandlers.delete(handler)
+/** Translate an EIP-1193 / ethers wallet error into a short, readable message. */
+export function formatWalletError(err: unknown): string {
+  const code = walletErrorCode(err)
+  if (code === 4001 || code === 'ACTION_REJECTED') return t('wallet.err.rejected')
+  if (code === 4100) return t('wallet.err.unauthorized')
+  return extractWalletErrorMessage(err)
 }
 
-export function onChainChanged(handler: (chainId: string) => void): () => void {
-  chainHandlers.add(handler)
-  return () => chainHandlers.delete(handler)
+/**
+ * Ensure the active wallet still authorizes `wallet.address` on `network`
+ * before signing (MetaMask can lock or drop account permission while the user
+ * switches networks or fetches a verification code), returning a fresh signer.
+ */
+export async function ensureAuthorizedSigner(
+  wallet: WalletState,
+  network: NetworkConfig
+): Promise<JsonRpcSigner> {
+  const eth = active
+  if (!eth) return wallet.signer
+  const want = wallet.address.toLowerCase()
+  let accounts = (await eth.request({ method: 'eth_accounts' })) as string[] | undefined
+  if (!accounts?.some((a) => a.toLowerCase() === want)) {
+    accounts = (await eth.request({ method: 'eth_requestAccounts' })) as string[] | undefined
+  }
+  const provider = new BrowserProvider(eth)
+  await ensureNetwork(network, eth, provider)
+  const freshProvider = new BrowserProvider(eth)
+  return await freshProvider.getSigner(wallet.address)
+}
+
+/**
+ * Run a wallet-signing callback with a freshly authorized signer, retrying once
+ * after re-requesting `eth_requestAccounts` if the provider returns EIP-1193 4100.
+ */
+export async function withAuthorizedSigner<T>(
+  wallet: WalletState,
+  network: NetworkConfig,
+  fn: (signer: JsonRpcSigner) => Promise<T>
+): Promise<T> {
+  const signer = await ensureAuthorizedSigner(wallet, network)
+  try {
+    return await fn(signer)
+  } catch (err) {
+    if (walletErrorCode(err) === 4100 && active) {
+      await active.request({ method: 'eth_requestAccounts' })
+      const freshSigner = await new BrowserProvider(active).getSigner(wallet.address)
+      return await fn(freshSigner)
+    }
+    throw err
+  }
+}
+
+export function onAccountsChanged(cb: (accounts: string[]) => void): () => void {
+  accountHandlers.add(cb)
+  return () => accountHandlers.delete(cb)
+}
+
+export function onChainChanged(cb: (chainId: string) => void): () => void {
+  chainHandlers.add(cb)
+  return () => chainHandlers.delete(cb)
 }

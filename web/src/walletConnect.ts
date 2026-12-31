@@ -13,13 +13,14 @@
 // Needs VITE_WALLETCONNECT_PROJECT_ID (from dashboard.reown.com). Without it
 // the option isn't offered.
 
-import { getNetworkConfig, type NetworkConfig } from '@0gdrive/core'
-import type { Eip1193, WalletOption } from './wallet'
+import type { NetworkConfig } from '@0gdrive/core'
+import { t } from './i18n'
+import type { Eip1193, WalletOption } from './walletDiscovery'
 
 type UniversalProvider = import('@walletconnect/universal-provider').default
 
 export const WALLETCONNECT_ID = 'walletconnect'
-const PROJECT_ID = (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined)?.trim() || ''
+const PROJECT_ID = (import.meta.env?.VITE_WALLETCONNECT_PROJECT_ID as string | undefined)?.trim() || ''
 
 export function walletConnectAvailable(): boolean {
   return PROJECT_ID !== ''
@@ -33,7 +34,14 @@ const WALLET_METHODS = [
   'wallet_switchEthereumChain',
   'wallet_addEthereumChain',
 ]
-const NETWORKS = [getNetworkConfig('testnet', 'turbo'), getNetworkConfig('mainnet', 'turbo')]
+let networksCache: NetworkConfig[] | null = null
+async function getNetworks(): Promise<NetworkConfig[]> {
+  if (!networksCache) {
+    const { getNetworkConfig } = await import('@0gdrive/core')
+    networksCache = [getNetworkConfig('testnet', 'turbo'), getNetworkConfig('mainnet', 'turbo')]
+  }
+  return networksCache
+}
 
 // ─── Wallet apps (phone) ──────────────────────────────────────────────
 // On a phone there's nothing to scan: a link hands the connection to the
@@ -90,7 +98,9 @@ const listeners = new Set<() => void>()
 
 function setState(patch: Partial<WcState>): void {
   state = { ...state, ...patch }
-  listeners.forEach((l) => l())
+  listeners.forEach((l) => {
+    l()
+  })
 }
 
 export function wcState(): WcState {
@@ -102,7 +112,7 @@ export function subscribeWc(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** Where "Open wallet" goes to approve a request: the wallet's own link back, else the app picked. */
+/** Where "Open wallet" goes to approve a request: the wallet's own link, else the app picked. */
 export function walletAppLink(): string | null {
   const meta = client?.session?.peer.metadata
   const own = meta?.redirect?.universal || meta?.redirect?.native
@@ -136,7 +146,9 @@ function trace(msg: string): void {
   if (!DEBUG) return
   debugLines.push(`${((Date.now() - debugStart) / 1000).toFixed(1)}s ${msg}`)
   if (debugLines.length > 300) debugLines.shift()
-  listeners.forEach((l) => l())
+  listeners.forEach((l) => {
+    l()
+  })
 }
 
 if (DEBUG) {
@@ -213,12 +225,16 @@ export async function resetWalletConnect(): Promise<void> {
 
 let client: UniversalProvider | null = null
 let loading: Promise<UniversalProvider> | null = null
-let defaultChain = NETWORKS[0].chainId
+let defaultChain = 16602
 let cancelConnect: (() => void) | null = null
 let linkTimer: ReturnType<typeof setTimeout> | undefined
 
 const handlers = new Map<string, Set<(arg: never) => void>>()
-const emit = (event: string, arg: unknown) => handlers.get(event)?.forEach((h) => h(arg as never))
+const emit = (event: string, arg: unknown) => {
+  handlers.get(event)?.forEach((h) => {
+    h(arg as never)
+  })
+}
 
 /** The app's network: the chain requests go to. */
 export function setWalletConnectNetwork(network: NetworkConfig): void {
@@ -257,7 +273,7 @@ function load(): Promise<UniversalProvider> {
     })
     let initTimer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {
-      initTimer = setTimeout(() => reject(stuck('WalletConnect didn’t start.')), INIT_TIMEOUT_MS)
+      initTimer = setTimeout(() => reject(stuck(t('wc.err.start'))), INIT_TIMEOUT_MS)
     })
     const p = await Promise.race([init, timeout]).finally(() => clearTimeout(initTimer))
     const s = p.session
@@ -283,7 +299,7 @@ function load(): Promise<UniversalProvider> {
       emit('accountsChanged', [])
     })
     client = p
-    if (p.session) useAppChain(p)
+    if (p.session) applyAppChain(p)
     setState({ peer: p.session?.peer.metadata.name ?? null })
     return p
   })()
@@ -296,13 +312,14 @@ function load(): Promise<UniversalProvider> {
 
 /** Pair with a wallet: shows the QR code / app links until it approves or the user cancels. */
 async function connect(p: UniversalProvider): Promise<void> {
-  const rpcMap = Object.fromEntries(NETWORKS.flatMap((n) => [[`${n.chainId}`, n.rpcUrl], [`eip155:${n.chainId}`, n.rpcUrl]]))
-  const chains = [defaultChain, ...NETWORKS.map((n) => n.chainId).filter((c) => c !== defaultChain)]
+  const networks = await getNetworks()
+  const rpcMap = Object.fromEntries(networks.flatMap((n) => [[`${n.chainId}`, n.rpcUrl], [`eip155:${n.chainId}`, n.rpcUrl]]))
+  const chains = [defaultChain, ...networks.map((n) => n.chainId).filter((c) => c !== defaultChain)]
   const cancelled = new Promise<never>((_, reject) => {
-    cancelConnect = () => reject(Object.assign(new Error('Connection cancelled'), { code: 4001 }))
+    cancelConnect = () => reject(Object.assign(new Error(t('wc.err.cancelled')), { code: 4001 }))
   })
   const noLink = new Promise<never>((_, reject) => {
-    linkTimer = setTimeout(() => reject(stuck('WalletConnect didn’t start the connection.')), LINK_TIMEOUT_MS)
+    linkTimer = setTimeout(() => reject(stuck(t('wc.err.connection'))), LINK_TIMEOUT_MS)
   })
   trace('pairing: asking for a link')
   try {
@@ -326,7 +343,7 @@ async function connect(p: UniversalProvider): Promise<void> {
     setState({ uri: null, waitingFor: null })
   }
   trace(`paired with ${p.session?.peer.metadata.name}, chains ${chainsOf(p.session?.namespaces).join(' ')}`)
-  useAppChain(p)
+  applyAppChain(p)
   const peer = p.session?.peer.metadata.name ?? 'Wallet'
   setState({ peer })
   const app = WALLET_APPS.find((a) => peer.toLowerCase().includes(a.name.split(' ')[0].toLowerCase()))
@@ -368,7 +385,7 @@ function chainOf(p: UniversalProvider): string {
 }
 
 /** Point the provider's own default chain at the app's (eth_chainId, eth_accounts follow it). */
-function useAppChain(p: UniversalProvider): void {
+function applyAppChain(p: UniversalProvider): void {
   // not approved: left alone, ensureNetwork asks the wallet to switch
   // (moving to another chain here would fire chainChanged → a reload)
   if (chainOf(p) === `eip155:${defaultChain}`) p.setDefaultChain(chainOf(p))
@@ -407,13 +424,14 @@ async function answer({ method, params }: { method: string; params?: unknown[] }
       rememberApp(null)
       return null
   }
-  if (!p.session) throw Object.assign(new Error('Wallet not connected'), { code: 4100 })
+  if (!p.session) throw Object.assign(new Error(t('wc.err.notConnected')), { code: 4100 })
   if (!WALLET_METHODS.includes(method)) {
     // A read: our own RPC. The library sends every method the wallet listed
     // to the wallet, and MetaMask lists reads (eth_getBalance, eth_call…);
     // in the background it never answers, so after a reload on an iPhone
     // the balance read hung the reconnect, then every connect.
-    const rpc = NETWORKS.find((n) => `eip155:${n.chainId}` === chainOf(p))?.rpcUrl
+    const networks = await getNetworks()
+    const rpc = networks.find((n) => `eip155:${n.chainId}` === chainOf(p))?.rpcUrl
     if (rpc) return readRpc(rpc, method, params)
     return p.request({ method, params }, chainOf(p))
   }
@@ -444,7 +462,10 @@ const provider: Eip1193 = {
   request,
   on(event, handler) {
     let set = handlers.get(event)
-    if (!set) handlers.set(event, (set = new Set()))
+    if (!set) {
+      set = new Set()
+      handlers.set(event, set)
+    }
     set.add(handler)
   },
   removeListener(event, handler) {
@@ -452,8 +473,15 @@ const provider: Eip1193 = {
   },
 }
 
+const WALLETCONNECT_ICON =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg fill="none" height="400" viewBox="0 0 400 400" width="400" xmlns="http://www.w3.org/2000/svg"><clipPath id="a"><path d="m0 0h400v400h-400z"/></clipPath><g clip-path="url(#a)"><circle cx="200" cy="200" fill="#3396ff" r="199.5" stroke="#66b1ff"/><path d="m122.519 148.965c42.791-41.729 112.171-41.729 154.962 0l5.15 5.022c2.14 2.086 2.14 5.469 0 7.555l-17.617 17.18c-1.07 1.043-2.804 1.043-3.874 0l-7.087-6.911c-29.853-29.111-78.253-29.111-108.106 0l-7.59 7.401c-1.07 1.043-2.804 1.043-3.874 0l-17.617-17.18c-2.14-2.086-2.14-5.469 0-7.555zm191.397 35.529 15.679 15.29c2.14 2.086 2.14 5.469 0 7.555l-70.7 68.944c-2.139 2.087-5.608 2.087-7.748 0l-50.178-48.931c-.535-.522-1.402-.522-1.937 0l-50.178 48.931c-2.139 2.087-5.608 2.087-7.748 0l-70.7015-68.945c-2.1396-2.086-2.1396-5.469 0-7.555l15.6795-15.29c2.1396-2.086 5.6085-2.086 7.7481 0l50.1789 48.932c.535.522 1.402.522 1.937 0l50.177-48.932c2.139-2.087 5.608-2.087 7.748 0l50.179 48.932c.535.522 1.402.522 1.937 0l50.179-48.931c2.139-2.087 5.608-2.087 7.748 0z" fill="#fff"/></g></svg>'
+  )
+
 export const walletConnectOption: WalletOption = {
   id: WALLETCONNECT_ID,
   name: 'WalletConnect',
+  icon: WALLETCONNECT_ICON,
   provider,
 }

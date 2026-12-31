@@ -28,6 +28,7 @@ export function useMenuButton(control?: { open: boolean; onOpenChange: (open: bo
     focusMenuItem(menuRef.current, focusLast ? 'last' : 'first')
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node
+      if (target instanceof Element && target.closest('.action-menu-backdrop')) return
       if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpenRef.current(false)
     }
     document.addEventListener('pointerdown', onPointerDown)

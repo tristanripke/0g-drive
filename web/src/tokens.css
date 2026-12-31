@@ -8,8 +8,37 @@
  * live in :root[data-theme='light'] at the bottom of this file.
  */
 
+/* registered, so a style query can test whether the margin right of the page holds the assistant */
+@property --ask-over-page {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+/* registered, so style queries can test the room left of an open right-hand panel */
+@property --ask-fold-room {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@property --side-fold-room {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+/* non-inheriting floating-chrome reach so updating it never cascades style recalc across rows */
+@property --float-reach {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --float-room {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 :root {
-  /* ── Palette & surfaces ─────────────────────────────── */
+/* Palette and surfaces */
   /* 0G brand palette (0g.ai): vivid purple #865cf6, light purple #cb8aff,
      near-black #0a0a0c, violet-tinted neutral surfaces. */
   --tint: 0.3;
@@ -31,6 +60,7 @@
   --accent: #cb8aff;
   --accent-strong: #865cf6;
   --accent-soft: rgba(203, 138, 255, 0.12);
+  --accent-edge: rgba(203, 138, 255, 0.28);
   --selected-line: transparent;
   --on-accent: var(--bg);
   --primary: #ffffff;
@@ -55,7 +85,7 @@
   --pulse-end: rgba(134, 92, 246, 0);
   --phone-surface: var(--bg);
 
-  /* ── Type scale ─────────────────────────────────────── */
+  /* Type scale */
   --font: 'Albert Sans Variable', 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --fs-xs: 12px;
@@ -65,7 +95,7 @@
   --fs-xl: 20px;
   --fs-2xl: 28px;
 
-  /* ── Spacing ────────────────────────────────────────── */
+  /* Spacing */
   --gap-hair: 2px;
   --gap-tight: 4px;
   --gap: 8px;
@@ -76,17 +106,18 @@
   --hairline: 1px;
   --dash: 2px;
 
-  /* ── Radii ──────────────────────────────────────────── */
+  /* Radii */
   --r-sm: 8px;
   --r-md: 16px;
   --r-lg: 24px;
   --r-pill: 999px;
 
-  /* ── Elevation & layers ─────────────────────────────── */
+  /* Elevation and layers */
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.25);
   --scrim: rgba(0, 0, 0, 0.6);
   --focus-width: 2px;
+  --focus-offset: 2px;
   --focus-ring: var(--accent);
   --off-opacity: 0.45;
   --z-tip: 5;
@@ -95,12 +126,15 @@
   --z-toast: 70;
   --z-menu: 80;
   --z-sidebar: 90;
-  --z-assist-scrim: 94;
-  --z-assist: 95;
+  --z-assist-scrim: 74;
+  --z-assist: 75;
   --z-assist-peek: 96;
+  --z-suggest-scrim: 109;
+  --z-suggest-sheet: 110;
+  --z-sheet-backdrop: 119;
   --z-sheet: 120;
 
-  /* ── Motion ─────────────────────────────────────────── */
+  /* Motion */
   --instant: 0s;
   --dur-hover: 0.1s;
   --dur-fast: 0.12s;
@@ -111,32 +145,104 @@
   --dur-spin: 0.8s;
   --dur-progress: 1.2s;
   --dur-pulse: 1.4s;
+  --dur-caret: 1.1s;
   --delay-progress: 0.3s;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
 
-  /* ── Layout, panes & scrollbars ─────────────────────── */
+  /* Icons and file-type badges */
+  --icon-stroke: 1.5;
+  --badge-size: 28px;
+  --badge-gap: 9px;
+  --badge-glyph-stroke: calc(1.25 / 0.6);
+  --badge-fill-opacity: 0.18;
+  --fam-pdf: #ef4444;
+  --fam-doc: #3b82f6;
+  --fam-sheet: #22c55e;
+  --fam-slides: #f97316;
+  --fam-text: #94a3b8;
+  --fam-code: #64748b;
+  --fam-archive: #f59e0b;
+  --fam-image: #14b8a6;
+  --fam-video: #a855f7;
+  --fam-audio: #ec4899;
+  --fam-ebook: #b45309;
+  --fam-design: #d946ef;
+  --fam-font: #6366f1;
+  --fam-app: #0ea5e9;
+  --fam-generic: #8b98a5;
+  --fam-pdf-ink: #ff9494;
+  --fam-doc-ink: #85b6ff;
+  --fam-sheet-ink: #5ee08e;
+  --fam-slides-ink: #ffa463;
+  --fam-text-ink: #c5ceda;
+  --fam-code-ink: #b8c4d4;
+  --fam-archive-ink: #fbbf24;
+  --fam-image-ink: #3fdcc6;
+  --fam-video-ink: #d6a4ff;
+  --fam-audio-ink: #ff90c9;
+  --fam-ebook-ink: #f5b066;
+  --fam-design-ink: #f09bff;
+  --fam-font-ink: #adafff;
+  --fam-app-ink: #67d1ff;
+  --fam-generic-ink: #c4cdd6;
+
+  /* Layout, panes, and scrollbars */
   --app-max: 1160px;
-  --app-inner: 1128px;
+  --app-inner: calc(var(--places-width) + var(--places-gutter) + var(--main-max-width));
   --app-pad: 16px;
   --frame-pad-min: 24px;
   --frame-pad: max(var(--frame-pad-min), calc((100vw - var(--app-inner)) / 2));
+  --frame-pad-block: var(--gap-wide);
   --header-search-width: 560px;
   --header-search-h: 40px;
   --header-toggle: 38px;
-  --places-width: 232px;
+  --nav-toggle-line: var(--border-soft);
+  --places-control-width: 214px;
+  --places-width: var(--places-control-width);
+  --main-max-width: 984px;
   --places-gutter: 24px;
   --pane-space: 8px;
   --scroll-size: 12px;
   --scroll-inset: 3px;
   --pane-gutter: calc(var(--pane-space) + var(--scroll-size));
+  /* the one scrollbar: a 6 px thumb with round ends, 2 px from the outer edge of its area, no track.
+     An area sets only --scroll-gap (between its rows and the thumb) and --scroll-track-start and
+     --scroll-track-end (the radius of a rounded corner that the thumb must keep clear of). */
+  --scroll-thumb-size: calc(var(--scroll-size) - var(--scroll-inset) * 2);
+  --scroll-thumb-radius: calc(var(--scroll-thumb-size) / 2);
+  --scroll-edge: 2px;
+  --scroll-flush: 0px;
+  --scroll-gap: var(--scroll-flush);
+  --scroll-end: var(--scroll-edge);
+  --scroll-block: var(--scroll-edge);
+  --scroll-track-start: var(--scroll-flush);
+  --scroll-track-end: var(--scroll-flush);
   --scroll-end-room: var(--gap-wide);
   --scroll-track: transparent;
   --scroll-thumb: #6b6c78;
   --scroll-thumb-hover: var(--muted);
   --list-head-fade: 10px;
   --list-head-room: calc(var(--bar-button-min) + var(--gap-tight) * 2 + var(--hairline) + var(--gap));
+  --pane-end-line: 0px;
 
-  /* ── Buttons ────────────────────────────────────────── */
+  /* Main file card (above 760 px) */
+  --main-card-bg: var(--panel);
+  --main-card-line: var(--border-soft);
+  --main-card-radius: var(--r-md);
+  --main-card-radius-inner: calc(var(--main-card-radius) - var(--hairline));
+  --main-card-pad: var(--gap-wide);
+  --main-card-row-hover: var(--nav-bg-hover);
+  --main-card-tile-bg: var(--bg);
+  --main-card-tile-hover: var(--panel-2);
+  --main-card-tile-selected: var(--nav-bg-active);
+  --main-card-tile-check: var(--muted);
+  --main-card-tile-meta: var(--muted);
+  --main-card-tile-meta-share: 85%;
+  --main-card-tile-more-hover: var(--main-card-bg);
+  --main-card-float-gap: var(--main-card-pad);
+  --main-card-float-bottom: calc(var(--frame-pad-block) + var(--main-card-float-gap));
+
+  /* Buttons */
   --btn-h: 36px;
   --btn-h-small: 32px;
   --btn-pad: 0 16px;
@@ -156,6 +262,11 @@
   --btn-primary-bg-hover: var(--primary-hover);
   --btn-primary-text: var(--on-primary);
   --btn-ghost-text: var(--text-dim);
+  --page-hover: var(--menu-item-hover);
+  --page-hover-nested: var(--border-strong);
+  --header-btn-bg-hover: var(--page-hover);
+  --search-line: var(--main-card-line);
+  --btn-primary-icon-stroke: 2.4;
   --btn-danger-text: var(--danger);
   --btn-danger-bg-hover: var(--danger-soft);
   --btn-danger-solid-bg: var(--danger-strong);
@@ -163,7 +274,7 @@
   --btn-danger-solid-text: var(--white);
   --btn-motion: var(--dur-fast);
 
-  /* ── Inputs & form fields ───────────────────────────── */
+  /* Inputs and form fields */
   --input-pad: 8px 16px;
   --input-radius: var(--r-pill);
   --input-fs: var(--fs-xs);
@@ -182,6 +293,36 @@
   --input-search-gap: 8px;
   --input-pad-select: 0 12px;
   --input-width: 320px;
+
+  /* 6-digit verification code entry */
+  --code-cell-h: 72px;
+  --code-cell-h-phone: 56px;
+  --code-gap: var(--gap-group);
+  --code-gap-phone: var(--gap);
+  --code-group-gap: 32px;
+  --code-group-gap-phone: var(--gap-wide);
+  --code-radius: var(--r-md);
+  --code-fs: var(--fs-2xl);
+  --code-fs-phone: var(--fs-xl);
+  --code-input-fs: var(--fs-lg);
+  --code-bg: var(--input-bg);
+  --code-bg-selected: var(--accent-soft);
+  --code-text: var(--input-text);
+  --code-line: var(--input-line);
+  --code-line-active: var(--input-line-focus);
+  --code-line-error: var(--danger);
+  --code-caret: var(--accent);
+  --code-caret-w: 2px;
+  --code-caret-h: 32px;
+  --code-caret-h-phone: 24px;
+  --code-caret-gap: var(--gap-tight);
+  --code-compact-cell-w: 32px;
+  --code-compact-cell-h: var(--input-h);
+  --code-compact-gap: var(--gap-tight);
+  --code-compact-group-gap: var(--gap-group);
+  --code-compact-radius: var(--r-sm);
+  --code-compact-fs: var(--fs-lg);
+  --code-compact-caret-h: 18px;
   --form-field-label: var(--text-dim);
   --form-field-label-fs: var(--fs-sm);
   --form-action-h: var(--input-h);
@@ -189,7 +330,7 @@
   --text-field-fs: var(--fs-md);
   --funds-input-min: 112px;
 
-  /* ── Pills & badges ─────────────────────────────────── */
+  /* Pills and badges */
   --pill-radius: var(--r-pill);
   --pill-fs: var(--fs-xs);
   --pill-text: var(--muted);
@@ -202,15 +343,16 @@
   --state-pill-radius: var(--r-pill);
   --state-pill-bg: var(--panel);
   --state-pill-text: var(--text-dim);
-  --state-pill-line: var(--border);
+  --state-pill-line: var(--border-soft);
   --state-pill-warn: var(--warn);
   --state-pill-fs: var(--fs-sm);
   --mark-text: var(--danger);
   --mark-icon: 14px;
   --mark-fs: var(--fs-xs);
 
-  /* ── Dialogs ────────────────────────────────────────── */
+  /* Dialogs */
   --dialog-pad: 24px;
+  --dialog-sheet-pad: 0 16px calc(20px + env(safe-area-inset-bottom));
   --dialog-width: 540px;
   --dialog-radius: var(--r-lg);
   --dialog-bg: var(--panel);
@@ -225,16 +367,18 @@
   --dialog-margin: 16px;
   --modal-error-h: 32px;
 
-  /* ── Toasts ─────────────────────────────────────────── */
+  /* Toasts */
   --toast-h: 48px;
   --toast-width: 400px;
   --toast-text-min: 144px;
+  /* the narrowest row that holds the selection bar with its icons and a message with Undo */
+  --float-row-min: 288px;
   --toast-pad: 8px 8px 8px 16px;
   --toast-radius: var(--r-md);
   --toast-bg: var(--panel-2);
   --toast-text: var(--text);
-  --toast-line: var(--accent);
-  --rx-toast-line: color-mix(in srgb, var(--accent) 45%, var(--border));
+  --toast-line: var(--border);
+  --toast-line-accent: color-mix(in srgb, var(--accent) 45%, var(--border));
   --toast-shadow: var(--shadow);
   --toast-fs: var(--fs-md);
   --toast-action: var(--accent);
@@ -250,7 +394,7 @@
   --toast-motion: var(--dur-in);
   --toasts-bottom: 24px;
 
-  /* ── Navigation & folder tree ───────────────────────── */
+  /* Navigation and folder tree */
   --nav-pad: 8px 12px;
   --nav-radius: var(--r-pill);
   --nav-fs: var(--fs-md);
@@ -265,9 +409,10 @@
   --places-phone-pad: 16px 12px;
   --places-phone-width: min(290px, 84vw);
   --places-phone-radius: 0 var(--r-lg) var(--r-lg) 0;
-  --places-rule: var(--border-soft);
+  --places-rule: var(--border);
   --places-motion: var(--dur-slide);
   --tree-caret-size: 24px;
+  --tree-folder-icon: 16px;
   --tree-indent: 12px;
   --tree-depth-step: 16px;
   --tree-label-h: 28px;
@@ -277,14 +422,32 @@
   --tree-text-selected: var(--nav-text-active);
   --tree-weight-selected: 500;
   --tree-radius: var(--r-pill);
+  --new-h: 40px;
+  --new-rule-space: var(--gap-wide);
+  --new-rule-inset: var(--gap);
+  --new-menu-offset: 6px;
+  --drive-caret-inset: var(--gap-tight);
+  --drive-caret-bg-hover: var(--panel-3);
+  --places-pad-x: 0px;
+  --places-pad-y: calc(var(--main-card-pad) + var(--hairline) + (var(--bar-h) - var(--new-h)) / 2);
+  --places-scroll-reach: calc((var(--places-gutter) + var(--scroll-edge)) / 2);
+  --nav-scroll-room: calc(var(--focus-width) + var(--focus-offset));
+  --nav-scroll-pad-top: calc(var(--new-rule-space) - var(--gap-tight));
+  --nav-scroll-pad-bottom: var(--new-rule-space);
 
-  /* ── Toolbar, file rows & grid tiles ────────────────── */
-  --bar-h: 40px;
+  /* Toolbar, file rows, and grid tiles */
+  --bar-h: var(--bar-button-min);
   --bar-place: var(--muted);
   --bar-place-fs: var(--fs-sm);
   --crumb-h: 32px;
+  --crumb-max: 160px;
+  --crumb-menu-min: 200px;
   --toggle-size: 32px;
+  --toggle-pad: 2px;
   --bar-button-min: 32px;
+  --toggle-btn-h: calc(var(--bar-button-min) - (var(--toggle-pad) + var(--hairline)) * 2);
+  --bar-pill-h-phone: var(--touch);
+  --toggle-hit-inset: calc((var(--touch) - (var(--bar-pill-h-phone) - (var(--toggle-pad) + var(--hairline)) * 2)) / 2);
   --row-pad: 8px 12px;
   --row-fs: var(--fs-sm);
   --row-head-fs: var(--fs-xs);
@@ -302,19 +465,21 @@
   --more-text: var(--text-dim);
   --more-text-hover: var(--text);
   --more-bg-hover: var(--panel-3);
+  --more-bg-hover-on-row: var(--border-strong);
   --more-danger: var(--danger);
   --more-danger-bg-hover: var(--danger-soft);
+  --row-action-size: 32px;
   --row-icons-gap: 8px;
   --row-icons-danger-gap: 16px;
   --row-name-h: 24px;
   --row-from-gap: 8px;
   --row-thumb: 30px;
-  --row-icon: 19px;
+  --row-icon: var(--badge-size);
   --col-check-gap: 12px;
   --col-size: 96px;
   --col-date: 176px;
+  --acts-count: 4;
   --col-acts: 224px;
-  --col-acts-tags: 264px;
   --row-cell-pad: 12px;
   --row-acts-narrow: calc(var(--more-size) + var(--row-cell-pad) * 2);
   --col-date-short: 128px;
@@ -343,7 +508,7 @@
   --tile-info-gap: 2px;
   --tile-check-inset: 4px;
 
-  /* ── Tooltips, menus & dropdowns ────────────────────── */
+  /* Tooltips, menus, and dropdowns */
   --tip-offset: 8px;
   --tip-pad: 4px 8px;
   --tip-radius: var(--r-sm);
@@ -351,22 +516,24 @@
   --tip-text: var(--bg);
   --tip-fs: var(--fs-xs);
   --menu-width: 168px;
-  --menu-pad: 4px;
+  --menu-pad: var(--gap-tight);
   --menu-radius: var(--r-md);
   --menu-bg: var(--panel);
   --menu-line: var(--border);
   --menu-shadow: var(--shadow);
   --menu-item-h: 36px;
   --menu-item-pad: 0 12px;
-  --menu-item-radius: var(--r-sm);
+  --menu-item-radius: calc(var(--menu-radius) - var(--menu-pad));
+  --menu-item-gap: var(--gap-hair);
   --menu-item-text: var(--text);
-  --menu-item-bg-hover: var(--panel-2);
+  --menu-item-hover: var(--panel-3);
+  --menu-item-focus: var(--focus-width) solid var(--focus-ring);
+  --menu-item-focus-offset: calc(var(--focus-width) * -1);
   --menu-item-danger: var(--danger);
   --menu-item-fs: var(--fs-sm);
   --menu-icon: 16px;
   --menu-rule: var(--border-soft);
   --menu-offset: 4px;
-  --menu-title: var(--text-dim);
   --select-chevron-turn: 90deg;
   --select-chevron-open: -90deg;
   --dd-h: var(--btn-h);
@@ -376,16 +543,40 @@
   --dd-bg: var(--panel-2);
   --dd-bg-hover: var(--panel-3);
   --dd-line: var(--border);
-  --dd-list-bg: var(--panel);
-  --dd-opt-hover: var(--panel-3);
-  --dd-sheet-pad: 8px 8px 20px;
-  --dd-sheet-head-pad: 12px 12px 8px 16px;
-  --dd-grab-w: 40px;
-  --dd-grab-h: 4px;
-  --dd-grab-margin: 8px auto 4px;
+  --select-sheet-pad: 0 8px calc(16px + env(safe-area-inset-bottom));
+  --select-sheet-rule-inset: var(--gap);
+  --select-sheet-head-pad: 0 8px;
+  --select-sheet-title-fs: var(--fs-lg);
+  --select-sheet-max-h: 75dvh;
+  --sheet-rule-inset: var(--gap-wide);
+  --sheet-sep-inset: var(--gap);
   --lang-select-min: 140px;
+  --type-bg: var(--btn-bg);
+  --type-bg-hover: var(--btn-bg-hover);
+  --type-line: var(--btn-line);
+  --type-line-hover: var(--btn-line-hover);
+  --type-text: var(--btn-text);
+  --type-icon-color: var(--text-dim);
+  --type-fs: var(--btn-fs-small);
+  --type-pad: 0 10px 0 12px;
+  --type-gap: var(--gap);
+  --type-icon: var(--btn-icon);
+  --type-chevron: 14px;
+  --type-active-bg: var(--accent-soft);
+  --type-active-line: var(--accent-edge);
+  --type-active-text: var(--accent);
+  --type-active-hover: var(--accent-edge);
+  --type-active-pad: 0 4px 0 12px;
+  --type-active-pad-phone: 0 0 0 12px;
+  --type-active-inner-h: calc(var(--bar-button-min) - var(--hairline) * 2);
+  --type-clear-size: 24px;
+  --type-clear-icon: 14px;
+  --type-clear-margin: var(--gap-tight);
+  --type-menu-min-w: 204px;
+  --type-count-gap: var(--gap-wide);
+  --type-count-fs: var(--fs-xs);
 
-  /* ── Notices, cards & empty states ──────────────────── */
+  /* Notices, cards, and empty states */
   --notice-pad: 16px 20px;
   --notice-pad-c: 12px 12px 12px 16px;
   --notice-radius: var(--r-md);
@@ -414,12 +605,20 @@
   --card-text: var(--text-dim);
   --card-foot: var(--muted);
   --card-foot-fs: var(--fs-sm);
+  --sheet-grab-w: 40px;
+  --sheet-grab-h: 4px;
+  --sheet-grab-gap: var(--gap);
+  --sheet-grab-bg: var(--field-line);
+  --sheet-motion: var(--dur-slide);
+  --sheet-ease: var(--ease-out);
   --step-card-width: 520px;
   --step-pad: 64px 32px 32px;
   --step-pad-plain: 32px;
-  --step-pad-phone: 64px 20px 24px;
-  --step-pad-plain-phone: 24px 20px;
-  --welcome-pad-phone: 36px 20px 32px;
+  --step-pad-phone: 72px 20px calc(24px + env(safe-area-inset-bottom));
+  --step-pad-plain-phone: 24px 20px calc(24px + env(safe-area-inset-bottom));
+  --stage-edge: 12px;
+  --pv-phone-top: var(--gap);
+  --welcome-pad-phone: 32px 20px calc(28px + env(safe-area-inset-bottom));
   --step-error-h: 48px;
   --flow-main-width: 200px;
   --flow-second-width: 80px;
@@ -431,23 +630,31 @@
   --shared-action-width: 240px;
   --wallet-icon-size: 32px;
   --wallet-icon-pad: 4px;
+  --wallet-icon-fallback-bg: var(--panel-3);
+  --wallet-icon-fallback-line: var(--border);
+  --wallet-icon-fallback-fg: var(--text-dim);
+  --wallet-icon-glyph-size: 20px;
 
-  /* ── Selection bar, upload drawer, FAB & drop overlay ─ */
-  --selbar-bottom: 24px;
-  --selbar-inset-x: var(--fab-edge);
-  --selbar-pad: 4px 4px 4px 16px;
+  /* Bottom dock, selection bar, upload drawer, FAB, and drop overlay */
+  --selbar-pad-y: 4px;
+  --selbar-pad: var(--selbar-pad-y) 4px var(--selbar-pad-y) 16px;
   --selbar-radius: var(--r-pill);
   --selbar-bg: var(--panel-2);
   --selbar-line: var(--border-strong);
   --selbar-shadow: var(--shadow);
   --selbar-text: var(--text);
-  --selbar-room: 88px;
-  --toast-room: 88px;
-  --stack-room-toast: 240px;
-  --stack-room: 160px;
+  --dock-gap: var(--gap-wide);
+  --dock-stack-gap: var(--gap);
+  --dock-card-pad: var(--main-card-pad);
+  --dock-bottom: calc(var(--frame-pad-block) + var(--dock-card-pad));
+  --dock-files-start: calc(var(--frame-pad) + var(--places-width) + var(--places-gutter));
+  --dock-edge-phone: var(--fab-edge);
+  --dock-bottom-phone: var(--fab-bottom);
+  --float-clear: var(--gap);
+  --float-room-gap: var(--scroll-end-room);
   --drawer-width: 384px;
+  --drawer-min: 240px;
   --drawer-edge: 24px;
-  --drawer-inset-x: var(--fab-edge);
   --drawer-radius: var(--r-md);
   --drawer-bg: var(--panel);
   --drawer-line: var(--border-strong);
@@ -456,14 +663,14 @@
   --drawer-rows-height: 280px;
   --drawer-rows-height-phone: 240px;
   --drawer-pad-y: var(--gap);
+  --drawer-head-pad-y: var(--gap-tight);
   --drawer-inset: var(--gap-wide);
   --drawer-inset-phone: var(--gap-group);
   --drawer-text-fs: var(--fs-sm);
   --drawer-progress-h: 4px;
   --drawer-progress-bg: var(--panel-3);
   --drawer-progress-fill: var(--accent-strong);
-  --drawer-room: 96px;
-  --drawer-room-open: 376px;
+  --drawer-cancelled: var(--muted);
   --drawer-motion: var(--dur-slide);
   --drawer-ease: var(--ease-out);
   --drawer-turn: 180deg;
@@ -475,7 +682,6 @@
   --fab-bg: var(--panel);
   --fab-line: var(--border-strong);
   --fab-shadow: var(--shadow);
-  --fab-room: var(--selbar-room);
   --drop-line: var(--accent-strong);
   --drop-line-off: var(--border-strong);
   --drop-fill: var(--accent-soft);
@@ -485,7 +691,32 @@
   --drop-text: var(--text);
   --drop-icon: var(--accent);
 
-  /* ── Move, Settings, Activity, Share & Tag picker ───── */
+  /* Internal drag and drop */
+  --drop-target-bg: var(--accent-soft);
+  --drop-target-line: var(--accent);
+  --drop-target-text: var(--text);
+  --drop-target-meta: var(--text-dim);
+  --drag-source-opacity: var(--off-opacity);
+  --drag-ghost-bg: var(--panel-2);
+  --drag-ghost-text: var(--text);
+  --drag-ghost-line: var(--accent);
+  --drag-ghost-icon: 16px;
+  --drag-ghost-icon-color: var(--accent);
+  --drag-ghost-h: 32px;
+  --drag-ghost-gap: var(--gap);
+  --drag-ghost-radius: var(--r-pill);
+  --drag-ghost-pad: 0 var(--gap-group);
+  --drag-ghost-fs: var(--fs-sm);
+  --drag-ghost-weight: 500;
+  --drag-ghost-lh: 1.5;
+  --drag-ghost-offset: 14px;
+  --drag-ghost-edge: 8px;
+  --drag-ghost-shadow: var(--shadow-float);
+  --drag-ghost-max-w: 200px;
+  --drag-x: 0px;
+  --drag-y: 0px;
+
+  /* Move, Settings, Activity, Share, and Tag picker */
   --move-indent-base: 12px;
   --move-indent: 16px;
   --move-off: var(--muted);
@@ -522,14 +753,19 @@
   --seg-text-on: var(--accent);
   --seg-line-on: transparent;
   --seg-fs: var(--fs-sm);
-  --log-pad: 12px 4px;
-  --log-line: var(--border-soft);
-  --log-icon: 18px;
-  --log-icon-text: var(--text-dim);
-  --log-failed: var(--danger);
-  --log-time: var(--muted);
-  --log-fs: var(--fs-sm);
-  --log-text-fs: var(--fs-md);
+  --activity-inset: var(--gap-wide);
+  --activity-badge-room: calc(var(--badge-size) + var(--badge-gap));
+  --activity-text-gap: var(--gap-group);
+  --activity-time-col: 80px;
+  --activity-head-weight: 600;
+  --activity-name-weight: 600;
+  --activity-day-gap: var(--gap-section);
+  --activity-added: var(--ok);
+  --activity-shared: var(--accent);
+  --activity-changed: var(--text-dim);
+  --activity-failed: var(--danger);
+  --activity-time: var(--muted);
+  --activity-more: var(--muted);
   --share-banner-pad: 12px 16px;
   --share-icon: 18px;
   --share-warn: var(--warn);
@@ -544,19 +780,46 @@
   --tag-head-pad: 10px 16px 4px;
   --tag-head-tracking: 0.04em;
   --tag-box-size: 18px;
-  --tag-sheet-pad: 20px 16px;
-  --tag-sheet-pad-bottom: 20px;
+  --tag-sheet-pad: 0 16px calc(20px + env(safe-area-inset-bottom));
   --tag-empty-pad: 12px;
   --tag-field-ico: 16px;
 
-  /* ── Assistant rail & phone sheet ───────────────────── */
+  /* Right-hand panels: Assistant rail, Suggestions panel, and phone sheets */
   --assist-width: 400px;
-  --assist-top: calc(var(--header-search-h) + var(--gap-wide) * 2);
+  --assist-top: calc(var(--header-search-h) + var(--frame-pad-block) * 2);
   --ask-gap: 8px;
   --ask-rail: calc(var(--assist-width) + var(--ask-gap) + var(--pane-gutter));
-  --ask-col: max(0px, calc(var(--ask-rail) - var(--frame-pad) - var(--places-gutter)));
-  --assist-grab-w: 40px;
-  --assist-grab-h: 4px;
+  --ask-over-page: max(0px, calc(var(--ask-rail) - var(--frame-pad)));
+  --ask-over-card: max(0px, calc(var(--assist-width) - var(--frame-pad)));
+  --card-left: calc(100vw - var(--frame-pad) * 2 - var(--places-width) - var(--places-gutter));
+  --ask-card-left: calc(var(--card-left) - var(--ask-over-card));
+  --ask-fold-room: max(0px, calc(var(--float-row-min) + var(--dock-card-pad) * 2 - var(--ask-card-left)));
+  --ask-radius-margin: var(--card-radius);
+  --ask-radius: var(--main-card-radius);
+  --ask-shadow: var(--shadow);
+  --suggest-w: 336px;
+  --suggest-gap: var(--gap-wide);
+  --suggest-pad: var(--gap-wide);
+  --suggest-bg: var(--main-card-bg);
+  --suggest-line: var(--main-card-line);
+  --suggest-radius: var(--main-card-radius);
+  --suggest-rule: var(--row-line);
+  --suggest-row-h: 40px;
+  --suggest-row-h-phone: 48px;
+  --suggest-tag-h: 48px;
+  --suggest-tag-h-phone: 52px;
+  --suggest-title-fs: var(--fs-md);
+  --suggest-fs: var(--fs-sm);
+  --suggest-icon: 16px;
+  --suggest-off: var(--muted);
+  --suggest-shadow: var(--shadow);
+  --suggest-sheet-line: var(--border);
+  --suggest-sheet-min-h: 240px;
+  --suggest-sheet-max-h: 85svh;
+  --suggest-card-left: calc(var(--card-left) - var(--suggest-w));
+  --suggest-fold-room: max(0px, calc(var(--float-row-min) + var(--dock-card-pad) * 2 - var(--suggest-card-left)));
+  --side-reach: 0px;
+  --side-cover: 0px;
   --assist-peek-h: 48px;
   --assist-peek-pad: 0 var(--gap-group);
   --assist-peek-reserve: 208px;
@@ -566,7 +829,8 @@
   --ask-vv-top: 0px;
   --ask-kb-inset: 0px;
 
-  /* ── Start screen icon & onboarding sample drive ────── */
+  /* Start screen icon and onboarding preview */
+  --brand-tracking: -0.01em;
   --start-icon-g1: #dcb0ff;
   --start-icon-g2: #865cf6;
   --start-icon-knock: var(--card-bg);
@@ -577,13 +841,33 @@
   --pv-fade-end: 100%;
   --pv-blur: 1.5px;
   --pv-reveal: 0.35s;
-  --pv-hd-h: calc(var(--header-search-h) + var(--gap-wide) * 2);
+  --pv-hd-h: calc(var(--header-search-h) + var(--frame-pad-block) * 2);
   --pv-hd-h-phone: calc(var(--touch) + var(--gap-group) * 2);
-  --pv-label-room: calc(var(--state-pill-h) + var(--gap-group));
   --pv-row-h: 48px;
   --pv-row-h-phone: 60px;
   --pv-thumb-dusk: linear-gradient(180deg, #6b5a8e 0%, #c9879a 55%, #2a2440 56%, #15131f 100%);
   --pv-thumb-walk: linear-gradient(180deg, #8d84aa 0%, #e0b49a 50%, #2c3350 52%, #191c2c 100%);
+
+  /* Boot splash (returning-session reload) */
+  --boot-bg: var(--bg);
+  --boot-min-h: 100svh;
+  --boot-pad: env(safe-area-inset-top) max(var(--gap-wide), env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--gap-wide), env(safe-area-inset-left));
+  --boot-logo-h: 40px;
+  --boot-logo-gap: var(--gap-wide);
+  --boot-name-fs: var(--fs-2xl);
+  --boot-logo-ink: var(--logo);
+  --boot-gap: var(--gap-section);
+  --boot-escape-gap: var(--gap);
+  --boot-status-fs: var(--fs-md);
+  --boot-status-text: var(--muted);
+  --boot-status-h: 1lh;
+  --boot-escape-h: var(--touch);
+  --boot-escape-pad-x: var(--gap-group);
+  --boot-fade-dur: 0.32s;
+  --boot-pulse-dur: 2.4s;
+  --boot-pulse-dim: 0.72;
+  --boot-pulse-scale: 0.96;
+  --boot-elapsed: 0ms;
 
   color-scheme: dark;
 }
@@ -594,6 +878,11 @@
   --bg-elev: rgb(calc(255 + (var(--tint-r) - 255) * var(--tint) * 0.02) calc(255 + (var(--tint-g) - 255) * var(--tint) * 0.02) calc(255 + (var(--tint-b) - 255) * var(--tint) * 0.02));
   --panel: rgb(calc(255 + (var(--tint-r) - 255) * var(--tint) * 0.02) calc(255 + (var(--tint-g) - 255) * var(--tint) * 0.02) calc(255 + (var(--tint-b) - 255) * var(--tint) * 0.02));
   --phone-surface: var(--panel);
+  --page-hover: var(--row-bg-hover);
+  --page-hover-nested: var(--panel-3);
+  --more-bg-hover-on-row: var(--border);
+  --main-card-tile-hover: var(--panel-3);
+  --main-card-tile-meta: color-mix(in srgb, var(--muted) var(--main-card-tile-meta-share), var(--text-dim));
   --panel-2: rgb(calc(241 + (var(--tint-r) - 241) * var(--tint) * 0.05) calc(242 + (var(--tint-g) - 242) * var(--tint) * 0.05) calc(245 + (var(--tint-b) - 245) * var(--tint) * 0.05));
   --panel-3: rgb(calc(232 + (var(--tint-r) - 232) * var(--tint) * 0.08) calc(234 + (var(--tint-g) - 234) * var(--tint) * 0.08) calc(238 + (var(--tint-b) - 238) * var(--tint) * 0.08));
   --border: rgb(calc(220 + (var(--tint-r) - 220) * var(--tint) * 0.06) calc(223 + (var(--tint-g) - 223) * var(--tint) * 0.06) calc(228 + (var(--tint-b) - 228) * var(--tint) * 0.06));
@@ -608,6 +897,14 @@
   --accent: #53389d;
   --accent-strong: #865cf6;
   --accent-soft: #f4f0ff;
+  --accent-edge: #ddd2fb;
+  --drop-target-bg: var(--accent-soft);
+  --drop-target-line: var(--accent);
+  --drop-target-text: var(--text);
+  --drop-target-meta: var(--text-dim);
+  --drag-ghost-bg: var(--panel);
+  --drag-ghost-shadow: var(--shadow);
+  --type-active-line: var(--accent);
   --on-accent: var(--white);
   --seg-line-on: var(--accent);
   --selected-line: var(--accent);
@@ -626,6 +923,22 @@
   --start-icon-g1: #9b6dff;
   --start-icon-g2: #53389d;
   --start-icon-knock: var(--card-bg);
+  --badge-fill-opacity: 0.13;
+  --fam-pdf-ink: #b42318;
+  --fam-doc-ink: #1d4ed8;
+  --fam-sheet-ink: #116e33;
+  --fam-slides-ink: #ad3809;
+  --fam-text-ink: #475569;
+  --fam-code-ink: #334155;
+  --fam-archive-ink: #92400e;
+  --fam-image-ink: #0c6861;
+  --fam-video-ink: #6b21a8;
+  --fam-audio-ink: #be185d;
+  --fam-ebook-ink: #853c06;
+  --fam-design-ink: #9018a6;
+  --fam-font-ink: #3730a3;
+  --fam-app-ink: #0369a1;
+  --fam-generic-ink: #43505e;
 
   color-scheme: light;
 }

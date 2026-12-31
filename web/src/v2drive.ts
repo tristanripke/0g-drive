@@ -2,6 +2,7 @@
 // relayer, the user's account at the 0G account service and the drive's
 // storage key in it, the drive's card, setup, and share links, read with
 // their grant. The app keeps no V1 drive code.
+import { Wallet } from 'ethers'
 import {
   AccountService,
   AccountServiceError,
@@ -31,6 +32,7 @@ import {
   type Standing,
   type StoredJournal,
 } from '@0gdrive/core'
+import { formatCurrency, formatDateTime, t, tp } from './i18n'
 
 export const V2 = V2_TESTNET
 export const relayer = new RelayerClient(V2)
@@ -47,7 +49,7 @@ export interface StorageSignIn {
   service: AccountService
   account: ServiceAccount
   /** a session key of the account, made when first needed: it lists the account's files */
-  finder?: Promise<import('ethers').Wallet>
+  finder?: Promise<Wallet>
 }
 
 /** Mail a sign-in code. */
@@ -65,10 +67,9 @@ export async function signIn(email: string, code: string): Promise<StorageSignIn
 /** The sign-in's session key (a throwaway key, registered once per sign-in). */
 function finder(s: StorageSignIn) {
   s.finder ??= (async () => {
-    const { Wallet } = await import('ethers')
     const key = Wallet.createRandom()
     await s.service.registerSessionKey(key, s.account.id, s.account.principal_id, FIND_KEY_TTL_S)
-    return key as unknown as import('ethers').Wallet
+    return key as unknown as Wallet
   })()
   s.finder.catch(() => (s.finder = undefined))
   return s.finder
@@ -104,8 +105,11 @@ export async function accountStanding(s: StorageSignIn): Promise<Standing> {
 }
 
 /** A card top-up of `cents` for the signed-in account: Stripe's checkout id and card page (D50). */
-export function startTopUp(s: StorageSignIn, cents: number) {
-  return s.service.startTopUp(s.account.id, cents * 10_000, crypto.randomUUID())
+export async function startTopUp(s: StorageSignIn, cents: number) {
+  const topUp = await s.service.startTopUp(s.account.id, cents * 10_000, crypto.randomUUID())
+  const parsed = new URL(topUp.url)
+  if (parsed.protocol !== 'https:') throw new Error(t('funds.err.unavailable'))
+  return topUp
 }
 
 /** Whether that top-up is paid. */
@@ -118,7 +122,7 @@ export function accountBalance(s: StorageSignIn): Promise<Balance | null> {
   return s.service.balance(s.account.id)
 }
 
-const usd = (micros: number) => (micros / 1e6).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+const usd = (micros: number) => formatCurrency(micros / 1e6)
 
 /** where this browser keeps which read-only key slot answered, per account (a hint: any device finds it) */
 const readSlotKey = (account: string) => `0gdrive:read-key-slot:${account}`
@@ -183,11 +187,11 @@ export async function balanceByKey(masterKey: Uint8Array, account: string): Prom
 /** How long, in words: "about 3 weeks". */
 function lasts(secs: number): string {
   const days = secs / 86400
-  if (days < 1) return 'less than a day'
-  if (days < 14) return `about ${Math.round(days)} day${Math.round(days) === 1 ? '' : 's'}`
-  if (days < 60) return `about ${Math.round(days / 7)} weeks`
-  if (days < 730) return `about ${Math.round(days / 30)} months`
-  return `about ${Math.round(days / 365)} years`
+  if (days < 1) return t('v2.balance.lessThanDay')
+  if (days < 14) return tp('v2.balance.aboutDays', Math.round(days))
+  if (days < 60) return tp('v2.balance.aboutWeeks', Math.round(days / 7))
+  if (days < 730) return tp('v2.balance.aboutMonths', Math.round(days / 30))
+  return tp('v2.balance.aboutYears', Math.round(days / 365))
 }
 
 /** a balance that lasts less than this is low: the sidebar says so */
@@ -197,13 +201,15 @@ const LOW_RUNWAY_S = 7 * 86400
  * A balance in words, or null while Pay hasn't been read (not $0: ask
  * again). `low`: owing, empty, or lasting less than a week.
  */
-export function balanceWords(b: Balance | null): { amount: string; detail: string | null; low: boolean } | null {
-  if (!b) return { amount: usd(0), detail: null, low: false }
+export function balanceWords(b: Balance | null): { amount: string; detail: string | null; runway: string | null; owes: string | null; low: boolean } | null {
+  if (!b) return { amount: usd(0), detail: null, runway: null, owes: null, low: false }
   if (!b.read_at) return null
-  const owes = b.debt_micros > 0 ? `owes ${usd(b.debt_micros)}` : null
-  const runway = b.runway_secs !== undefined && b.live_micros > 0 ? `lasts ${lasts(b.runway_secs)} at today’s use` : null
+  const owes = b.debt_micros > 0 ? t('v2.balance.owes', { amount: usd(b.debt_micros) }) : null
+  const span = b.runway_secs !== undefined && b.live_micros > 0 ? lasts(b.runway_secs) : null
+  const runway = span ? t('v2.balance.leftAtUsage', { span }) : null
   const low = b.debt_micros > 0 || (b.recurring_micros > 0 && (b.live_micros <= 0 || (b.runway_secs ?? Infinity) < LOW_RUNWAY_S))
-  return { amount: usd(b.live_micros), detail: [owes, runway].filter(Boolean).join(' · ') || null, low }
+  const detail = owes && runway ? t('v2.balance.detailJoin', { owes, runway }) : (owes ?? runway)
+  return { amount: usd(b.live_micros), detail, runway: span, owes, low }
 }
 
 /** The wallet's drive from the drive key on this device, or null (none yet: setup unfinished). */
@@ -324,11 +330,11 @@ export async function setupDrive(
   onStep: (step: string) => void
 ): Promise<AccountCard> {
   const account = deriveStorageKey(masterKey).address
-  onStep('Waiting for signature (1 of 3)…')
+  onStep(t('v2.setup.sig1'))
   const { recoveryKey, shareKey } = await signForKeys(signer, address, true)
-  onStep('Waiting for signature (3 of 3)…')
+  onStep(t('v2.setup.sig3'))
   const binding = await signBinding(signer, address, account)
-  onStep('Saving your drive…')
+  onStep(t('v2.setup.savingDrive'))
   const card = await makeCard({ wallet: address, account, binding, masterKey, recoveryKey, shareKey: shareKey.pubKey })
   await saveFirstRoot(masterKey, card)
   return card
@@ -350,16 +356,13 @@ export async function setupDriveWithPassword(
   onStep: (step: string) => void
 ): Promise<AccountCard> {
   const account = deriveStorageKey(masterKey).address
-  onStep('Waiting for signature…')
+  onStep(t('v2.setup.waitingSig'))
   const binding = await signBinding(signer, address, account)
   const draft = { v: 1, wallet: address.toLowerCase(), account: account.toLowerCase(), binding }
   if (!(await verifyCard(V2, draft, address, account))) {
-    throw new Error(
-      'Your wallet’s signature can’t be checked on 0G (a smart account that isn’t deployed yet can’t sign for it), ' +
-        'so this wallet couldn’t find its drive again. Your drive was not created. Make one transaction from this wallet first, or use a different wallet.'
-    )
+    throw new Error(t('v2.setup.smartAccountNotDeployed'))
   }
-  onStep('Saving your drive…')
+  onStep(t('v2.setup.savingDrive'))
   const card = await makeCard({ wallet: address, account, binding, masterKey, password })
   await saveFirstRoot(masterKey, card)
   return card
@@ -373,7 +376,7 @@ export async function restoreBySignature(signer: Signer, address: string, card: 
 
 /** The drive key from the card with its password: as typed, then trimmed (passwords used to be set untrimmed). */
 export async function restoreByPassword(card: AccountCard, password: string): Promise<Uint8Array> {
-  if (!card.wrappedUnderPassword) throw new Error('This drive has no recovery password — it can only be restored with its wallet or key file.')
+  if (!card.wrappedUnderPassword) throw new Error(t('v2.restore.noPassword'))
   for (const pw of new Set([password, password.trim()])) {
     try {
       return await unlockCardByPassword(card, pw)
@@ -381,7 +384,7 @@ export async function restoreByPassword(card: AccountCard, password: string): Pr
       // try the next form
     }
   }
-  throw new Error('Wrong recovery password.')
+  throw new Error(t('v2.restore.wrongPassword'))
 }
 
 /** A new card with a new password (the signature recovery and the binding kept: no prompt). */
@@ -417,20 +420,41 @@ export function storageRefusal(err: unknown): string | null {
   switch (err.accountReason) {
     case 'no_funds':
     case 'runway':
-      return 'Your 0G Storage account has no funds for this yet. Add funds by card (Storage, in the sidebar), or on the testnet send 0G your account id to fund it.'
+      return t('v2.refusal.noFunds')
     case 'email_required':
-      return 'Your 0G Storage account needs an email login before it can store files.'
+      return t('v2.refusal.emailRequired')
     case 'key_unknown':
     case 'key_revoked':
-      return 'This drive’s storage key isn’t registered with your 0G Storage account. Sign in with your email to register it.'
+      return t('v2.refusal.keyUnknown')
     case 'account_budget':
     case 'principal_budget':
     case 'key_budget':
-      return 'Your 0G Storage account’s budget is spent for now.'
+      return t('v2.refusal.budget')
     case 'limit_stored_bytes':
-      return 'Your 0G Storage account is at its storage limit.'
+      return t('v2.refusal.storedBytes')
     default:
-      return `0G Storage refused this (${err.accountReason}).`
+      return t('v2.refusal.default', { reason: err.accountReason })
+  }
+}
+
+export function stoppedReasonLabel(reason?: string): string | null {
+  switch (reason) {
+    case 'no_funds':
+    case 'runway':
+      return t('v2.stopped.label.noFunds')
+    case 'account_budget':
+    case 'principal_budget':
+    case 'key_budget':
+      return t('v2.stopped.label.budget')
+    case 'sponsor_cap':
+    case 'sponsor_ending':
+      return t('v2.stopped.label.sponsor')
+    case 'pay_conflict':
+      return t('v2.stopped.label.payConflict')
+    case 'closed':
+      return t('v2.stopped.label.closed')
+    default:
+      return null
   }
 }
 
@@ -442,24 +466,30 @@ export function storageRefusal(err: unknown): string | null {
 export function stoppedWords(standing: Standing): { title: string; detail: string; fundable: boolean } {
   // resets_at: seconds on the account service (milliseconds accepted too)
   const at = standing.resetsAt ? (standing.resetsAt < 1e12 ? standing.resetsAt * 1000 : standing.resetsAt) : 0
-  const until = at ? ` until ${new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : ''
+  const until = at ? formatDateTime(at) : null
   switch (standing.reason) {
     case 'no_funds':
     case 'runway':
-      return { title: 'Your 0G Storage account has run out of funds.', detail: 'New uploads are paused until you add funds.', fundable: true }
+      return { title: t('v2.stopped.noFundsTitle'), detail: t('v2.stopped.noFundsDetail'), fundable: true }
     case 'account_budget':
     case 'principal_budget':
     case 'key_budget':
-      return { title: `Your 0G Storage account’s budget is spent${until}.`, detail: 'New uploads are paused until it resets, or the account’s owner raises it.', fundable: false }
+      return {
+        title: until ? t('v2.stopped.budgetTitleUntil', { until }) : t('v2.stopped.budgetTitle'),
+        detail: t('v2.stopped.budgetDetail'),
+        fundable: false,
+      }
     case 'sponsor_cap':
     case 'sponsor_ending':
-      return { title: 'Your 0G Storage account’s sponsor no longer covers it.', detail: 'New uploads are paused until you add funds.', fundable: true }
+      return { title: t('v2.stopped.sponsorTitle'), detail: t('v2.stopped.sponsorDetail'), fundable: true }
     case 'pay_conflict':
-      return { title: 'Your 0G Storage account’s payments need a look from 0G.', detail: 'New uploads are paused. Send 0G your account id (Storage, in the sidebar).', fundable: false }
+      return { title: t('v2.stopped.payConflictTitle'), detail: t('v2.stopped.payConflictDetail'), fundable: false }
     case 'closed':
-      return { title: 'Your 0G Storage account is closed.', detail: 'It can’t store files anymore.', fundable: false }
-    default:
-      return { title: `Your 0G Storage account can’t store files now (${standing.reason ?? 'stopped'}).`, detail: 'New uploads are paused.', fundable: true }
+      return { title: t('v2.stopped.closedTitle'), detail: '', fundable: false }
+    default: {
+      const reason = standing.reason ?? 'stopped'
+      return { title: t('v2.stopped.defaultTitle', { reason }), detail: t('v2.stopped.defaultDetail'), fundable: true }
+    }
   }
 }
 

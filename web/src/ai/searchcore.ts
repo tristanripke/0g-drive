@@ -102,6 +102,7 @@ const unitOf = (v: ArrayLike<number>): Float32Array => {
 let centre: Float32Array | null = null
 const meaningCache = new Map<string, Float32Array>()
 const likenessCache = new Map<string, Float32Array>()
+const clipCache = new Map<string, Float32Array>()
 const cached = (cache: Map<string, Float32Array>, key: string, make: () => Float32Array) => {
   let v = cache.get(key)
   if (!v) {
@@ -110,6 +111,30 @@ const cached = (cache: Map<string, Float32Array>, key: string, make: () => Float
     cache.set(key, v)
   }
   return v
+}
+
+function clipUnitOf(c: string): Float32Array {
+  return cached(clipCache, c, () => unitOf(dequantize(c)))
+}
+
+function dot4(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const len = a.length
+  if (b.length !== len) return 0
+  let s0 = 0
+  let s1 = 0
+  let s2 = 0
+  let s3 = 0
+  let i = 0
+  const limit = len - 3
+  for (; i < limit; i += 4) {
+    s0 += a[i] * b[i]
+    s1 += a[i + 1] * b[i + 1]
+    s2 += a[i + 2] * b[i + 2]
+    s3 += a[i + 3] * b[i + 3]
+  }
+  let sum = s0 + s1 + s2 + s3
+  for (; i < len; i++) sum += a[i] * b[i]
+  return sum
 }
 
 /** A file's meaning, normalized: what it's about and its whole text together (`e` alone without `w`). */
@@ -126,9 +151,11 @@ export function meaningOf(entry: SearchEntry): Float32Array | null {
 
 /** A file's vector to compare with other files' (dot product = likeness): its meaning less part of TEXT_CENTRE. */
 export function likenessOf(entry: SearchEntry): Float32Array | null {
+  const e = entry.e
+  if (!e) return null
   const m = meaningOf(entry)
   if (!m) return null
-  return cached(likenessCache, entry.w ? entry.e! + entry.w : entry.e!, () => {
+  return cached(likenessCache, entry.w ? e + entry.w : e, () => {
     centre ??= unitOf(dequantize(TEXT_CENTRE))
     const c = centre
     return c.length === m.length ? unitOf(m.map((x, i) => x - CENTRE_WEIGHT * c[i])) : m
@@ -231,35 +258,45 @@ export const CAL = {
   minScore: 0.25,
 }
 
+function scorePrepared(
+  needle: string,
+  words: string[],
+  vec: ArrayLike<number>,
+  clip: ArrayLike<number> | undefined,
+  name: string,
+  entry: SearchEntry | undefined
+): number {
+  let best = 0
+  const hay = name.toLowerCase()
+  if (needle && hay.includes(needle)) best = 1.5
+  else if (words.length > 1 && words.every((w) => hay.includes(w))) best = 1.2
+  if (!entry) return best
+  // exact keyword in the extracted text (codes, numbers, CJK terms)
+  if (needle.length >= 2 && entry.t?.toLowerCase().includes(needle)) best = Math.max(best, 1.0)
+  const meaning = meaningOf(entry)
+  if (meaning && vec.length === meaning.length) {
+    const cos = dot4(vec, meaning)
+    const s = (cos - CAL.textFloor) / CAL.textSpan
+    best = Math.max(best, s)
+  }
+  if (entry.c && clip) {
+    const clipVec = clipUnitOf(entry.c)
+    if (clip.length === clipVec.length) {
+      const s = (dot4(clip, clipVec) - CAL.clipFloor) / CAL.clipSpan
+      best = Math.max(best, s)
+    }
+  }
+  return best
+}
+
 export function scoreFile(
   q: Query,
   name: string,
   entry: SearchEntry | undefined
 ): number {
-  let best = 0
   const needle = q.text.trim().toLowerCase()
-  const hay = name.toLowerCase()
-  if (needle && hay.includes(needle)) best = 1.5
-  else if (needle) {
-    // every query word in the name
-    const words = needle.split(/\s+/).filter(Boolean)
-    if (words.length > 1 && words.every((w) => hay.includes(w))) best = 1.2
-  }
-  if (!entry) return best
-  // exact keyword in the extracted text (codes, numbers, CJK terms)
-  if (needle.length >= 2 && entry.t?.toLowerCase().includes(needle)) best = Math.max(best, 1.0)
-  const meaning = meaningOf(entry)
-  if (meaning) {
-    let cos = 0
-    if (q.vec.length === meaning.length) for (let i = 0; i < meaning.length; i++) cos += q.vec[i] * meaning[i]
-    const s = (cos - CAL.textFloor) / CAL.textSpan
-    best = Math.max(best, s)
-  }
-  if (entry.c && q.clip) {
-    const s = (cosineQ(q.clip, dequantize(entry.c)) - CAL.clipFloor) / CAL.clipSpan
-    best = Math.max(best, s)
-  }
-  return best
+  const words = needle ? needle.split(/\s+/).filter(Boolean) : []
+  return scorePrepared(needle, words, q.vec, q.clip, name, entry)
 }
 
 export interface Hit<T> {
@@ -272,13 +309,15 @@ export function rank<T>(
   items: T[],
   get: (item: T) => { name: string; search?: SearchEntry }
 ): Hit<T>[] {
-  return items
-    .map((item) => {
-      const { name, search } = get(item)
-      return { item, score: scoreFile(q, name, search) }
-    })
-    .filter((h) => h.score >= CAL.minScore)
-    .sort((a, b) => b.score - a.score)
+  const needle = q.text.trim().toLowerCase()
+  const words = needle ? needle.split(/\s+/).filter(Boolean) : []
+  const hits: Hit<T>[] = []
+  for (const item of items) {
+    const { name, search } = get(item)
+    const score = scorePrepared(needle, words, q.vec, q.clip, name, search)
+    if (score >= CAL.minScore) hits.push({ item, score })
+  }
+  return hits.sort((a, b) => b.score - a.score)
 }
 
 // ─── Organize suggestions ─────────────────────────────────────────────
@@ -341,7 +380,10 @@ export function suggestMoves<T>(
 ): MoveSuggestion<T>[] {
   const vecsOf = (f: FolderFiles<T>) =>
     f.files
-      .map((item) => ({ item, v: get(item).search?.e ? dequantize(get(item).search!.e!) : null }))
+      .map((item) => {
+        const e = get(item).search?.e
+        return { item, v: e ? dequantize(e) : null }
+      })
       .filter((x): x is { item: T; v: Int8Array } => x.v !== null)
 
   const source = folders.find((f) => f.path === sourcePath)

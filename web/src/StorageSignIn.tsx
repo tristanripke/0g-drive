@@ -1,116 +1,137 @@
-import { useState } from 'react'
-import { AccountServiceError } from '@0gdrive/core'
+import { useEffect } from 'react'
+import { CODE_LENGTH, CodeEntry } from './CodeEntry'
+import { useI18n } from './i18n'
 import { Icon } from './icons'
-import { sendCode, signIn, type StorageSignIn } from './v2drive'
-
-import { t } from './i18n'
-/** The account service's refusals, in words. */
-function explain(err: unknown): string {
-  if (err instanceof AccountServiceError) {
-    if (err.code === 'bad_code') return 'That code is wrong or has expired. Check it, or send a new one.'
-    if (err.code === 'rate_limited' || err.code === 'locked_out') return 'Too many tries. Wait a few minutes, then try again.'
-    if (err.status === 400) return 'Check the email address.'
-    return `0G’s account service refused (${err.code}).`
-  }
-  return `Couldn’t reach 0G’s account service: ${(err as Error).message}`
-}
+import { useEmailSignIn } from './useEmailSignIn'
+import type { StorageSignIn } from './v2drive'
 
 /**
  * Sign in to 0G Storage with an emailed code (D48): the account there owns
  * the drive's files and pays for them. Two steps in one form: the address,
- * then the code.
+ * then the 6-digit code.
  */
-export function StorageSignInForm({ onSignedIn, submitLabel = 'Continue' }: { onSignedIn: (s: StorageSignIn) => void | Promise<void>; submitLabel?: string }) {
-  const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [sentTo, setSentTo] = useState<string | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+export function StorageSignInForm({
+  onSignedIn,
+  submitLabel,
+  onCodeStepChange,
+}: {
+  onSignedIn: (s: StorageSignIn) => void | Promise<void>
+  submitLabel?: string
+  onCodeStepChange?: (inCodeStep: boolean) => void
+}) {
+  const { t } = useI18n()
+  const {
+    email,
+    setEmail,
+    code,
+    setCode,
+    sentTo,
+    busy,
+    error,
+    resentNote,
+    emailValid,
+    send,
+    verify,
+    resetToEmail,
+  } = useEmailSignIn({ onSignedIn, lookingLabel: t('auth.lookingForDrive') })
+  const effectiveSubmitLabel = submitLabel ?? t('common.continue')
 
-  const send = async () => {
-    setBusy('Sending…')
-    setError(null)
-    try {
-      await sendCode(email)
-      setSentTo(email.trim())
-      setCode('')
-    } catch (err) {
-      setError(explain(err))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const verify = async () => {
-    if (!sentTo) return
-    setBusy('Signing in…')
-    setError(null)
-    try {
-      const s = await signIn(sentTo, code)
-      setBusy('Looking for your drive…')
-      await onSignedIn(s)
-    } catch (err) {
-      setError(err instanceof AccountServiceError ? explain(err) : (err as Error).message)
-    } finally {
-      setBusy(null)
-    }
-  }
+  useEffect(() => {
+    onCodeStepChange?.(sentTo !== null)
+    return () => onCodeStepChange?.(false)
+  }, [sentTo, onCodeStepChange])
 
   return (
     <div className="storage-signin">
       {!sentTo ? (
-        <form
-          className="banner-actions"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void send()
-          }}
-        >
-          <input
-            className="key-input"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            placeholder={t("auth.emailPlaceholder")}
-            aria-label={t("auth.emailLabel")}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <button className="btn primary" type="submit" disabled={busy !== null || !/^\S+@\S+\.\S+$/.test(email.trim())}>
-            {busy ?? t("auth.emailCode")}
-          </button>
-        </form>
+        <>
+          <form
+            className="banner-actions"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (busy === null && emailValid) void send(email)
+            }}
+          >
+            <input
+              className="key-input item-text"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder={t('auth.emailPlaceholder')}
+              aria-label={t('auth.emailLabel')}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <button
+              className="btn primary"
+              type="submit"
+              disabled={busy !== null || !emailValid}
+            >
+              {busy ?? t('auth.emailCode')}
+            </button>
+          </form>
+          {error && (
+            <p className="error-text" role="alert">
+              <Icon name="alert" />
+              {error}
+            </p>
+          )}
+        </>
       ) : (
         <form
-          className="banner-actions"
           onSubmit={(e) => {
             e.preventDefault()
-            void verify()
+            if (busy === null && code.length === CODE_LENGTH) void verify()
           }}
         >
-          <input
-            className="key-input"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder={t("legacy.storagesignin.code_from_the_email")}
-            aria-label={t("legacy.storagesignin.code_from_the_email_2")}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-          />
-          <button className="btn primary" type="submit" disabled={busy !== null || !code.trim()}>
-            {busy ?? submitLabel}
-          </button>
-          <button className="btn" type="button" disabled={busy !== null} onClick={() => setSentTo(null)}>
-            {t("legacy.storagesignin.use_another_email")}
-          </button>
+          <p className="field-reason">
+            {resentNote ? t('auth.sentNewCode', { email: sentTo }) : t('auth.sentCode', { email: sentTo })}
+          </p>
+          <div className="code-row">
+            <CodeEntry
+              id="dialog-code"
+              compact
+              autoFocus
+              ariaLabel={t('auth.codeLabel')}
+              value={code}
+              onChange={setCode}
+              invalid={Boolean(error)}
+              describedBy={error ? 'dialog-code-error' : undefined}
+              readOnly={busy !== null}
+            />
+            <button
+              className="link"
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void send(sentTo, true)}
+            >
+              {t('auth.sendNewCode')}
+            </button>
+          </div>
+          {error && (
+            <p className="error-text" id="dialog-code-error" role="alert">
+              <Icon name="alert" />
+              {error}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button
+              className="btn"
+              type="button"
+              disabled={busy !== null}
+              onClick={resetToEmail}
+            >
+              {t('common.back')}
+            </button>
+            <button
+              className="btn primary"
+              type="submit"
+              disabled={busy !== null || code.length < CODE_LENGTH}
+            >
+              {busy ?? effectiveSubmitLabel}
+            </button>
+          </div>
         </form>
-      )}
-      {sentTo && !error && <p className="muted">{t("legacy.storagesignin.we_sent_a_code_to")} {sentTo}.</p>}
-      {error && (
-        <p className="error-text">
-          <Icon name="alert" />
-          {error}
-        </p>
       )}
     </div>
   )

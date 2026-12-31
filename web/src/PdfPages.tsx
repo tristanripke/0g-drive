@@ -1,20 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { useI18n } from './i18n'
 import { loadPdfjs } from './pdfjs'
 
-// PDF preview on phones and tablets. There a PDF in a frame shows only its
-// first page (every iPhone browser is Safari's engine; Android Chrome has no
-// viewer in frames), so the pages are drawn here with pdf.js. Desktop
-// browsers keep their own viewer (search, zoom, print).
+// PDF preview via pdf.js canvas pages on desktop, phones, and tablets.
+// Rendering pages onto canvases avoids unsandboxed same-origin PDF blob: iframes
+// and handles mobile browsers that only show page 1 inside a frame.
 
-/** Draw PDFs ourselves: a touch screen as the main pointer. */
 export function drawsPdfPages(): boolean {
-  try {
-    return matchMedia('(pointer: coarse)').matches
-  } catch {
-    return false
-  }
+  return true
 }
 
 // iPhones cap the memory of all canvases on a page, so pages are drawn only
@@ -26,6 +20,8 @@ const NEAR = '100% 0px'
 export function PdfPages({ data, name }: { data: Uint8Array; name: string }) {
   const { t, formatNumber } = useI18n()
   const scroller = useRef<HTMLDivElement>(null)
+  const pageRefs = useRef<(HTMLDivElement | null)[]>([])
+  const scrollFrame = useRef(0)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [aspect, setAspect] = useState(1.294) // page 1's height / width, once known (A4 until then)
   const [error, setError] = useState<string | null>(null)
@@ -62,7 +58,7 @@ export function PdfPages({ data, name }: { data: Uint8Array; name: string }) {
   // the width pages are drawn at
   useEffect(() => {
     const el = scroller.current
-    if (!el) return
+    if (!el || !doc) return
     const ro = new ResizeObserver(() => setWidth(el.clientWidth))
     ro.observe(el)
     return () => ro.disconnect()
@@ -75,30 +71,57 @@ export function PdfPages({ data, name }: { data: Uint8Array; name: string }) {
     const io = new IntersectionObserver(
       (entries) =>
         setNear((prev) => {
+          let changed = false
           const next = new Set(prev)
           for (const e of entries) {
             const n = Number((e.target as HTMLElement).dataset.page)
-            if (e.isIntersecting) next.add(n)
-            else next.delete(n)
+            if (e.isIntersecting) {
+              if (!next.has(n)) {
+                next.add(n)
+                changed = true
+              }
+            } else if (next.delete(n)) {
+              changed = true
+            }
           }
-          return next
+          return changed ? next : prev
         }),
       { root: el, rootMargin: NEAR }
     )
-    el.querySelectorAll('.pdf-page').forEach((p) => io.observe(p))
+    for (const p of pageRefs.current) {
+      if (p) io.observe(p)
+    }
     return () => io.disconnect()
   }, [doc])
 
-  const onScroll = () => {
-    const el = scroller.current
-    if (!el || !doc) return
-    // at the end the last page, though shorter than the view, is the one being read
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) return setCurrent(doc.numPages)
-    const line = el.scrollTop + el.clientHeight / 3
-    for (const p of el.querySelectorAll<HTMLElement>('.pdf-page')) {
-      if (p.offsetTop + p.offsetHeight > line) return setCurrent(Number(p.dataset.page))
-    }
-  }
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), [])
+
+  const onScroll = useCallback(() => {
+    if (scrollFrame.current || !doc) return
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0
+      const el = scroller.current
+      if (!el) return
+      // at the end the last page, though shorter than the view, is the one being read
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
+        setCurrent(doc.numPages)
+        return
+      }
+      const line = el.scrollTop + el.clientHeight / 3
+      const nodes = pageRefs.current
+      for (let i = 0; i < nodes.length; i++) {
+        const p = nodes[i]
+        if (p && p.offsetTop + p.offsetHeight > line) {
+          setCurrent(i + 1)
+          return
+        }
+      }
+    })
+  }, [doc])
+
+  const registerPage = useCallback((n: number, el: HTMLDivElement | null) => {
+    pageRefs.current[n - 1] = el
+  }, [])
 
   if (error) return <p className="preview-note">{error}</p>
   if (!doc) {
@@ -114,7 +137,7 @@ export function PdfPages({ data, name }: { data: Uint8Array; name: string }) {
     <div className="pdf-viewer">
       <div className="pdf-pages" ref={scroller} onScroll={onScroll}>
         {pages.map((n) => (
-          <PdfPage key={n} doc={doc} n={n} width={width} aspect={aspect} near={near.has(n)} />
+          <PdfPage key={n} doc={doc} n={n} width={width} aspect={aspect} near={near.has(n)} register={registerPage} />
         ))}
       </div>
       <div className="pdf-counter" aria-live="polite">
@@ -124,7 +147,21 @@ export function PdfPages({ data, name }: { data: Uint8Array; name: string }) {
   )
 }
 
-function PdfPage({ doc, n, width, aspect, near }: { doc: PDFDocumentProxy; n: number; width: number; aspect: number; near: boolean }) {
+const PdfPage = memo(function PdfPage({
+  doc,
+  n,
+  width,
+  aspect,
+  near,
+  register,
+}: {
+  doc: PDFDocumentProxy
+  n: number
+  width: number
+  aspect: number
+  near: boolean
+  register: (n: number, el: HTMLDivElement | null) => void
+}) {
   const { t, formatNumber } = useI18n()
   const box = useRef<HTMLDivElement>(null)
   const [ratio, setRatio] = useState(aspect) // this page's own, once drawn
@@ -170,9 +207,17 @@ function PdfPage({ doc, n, width, aspect, near }: { doc: PDFDocumentProxy; n: nu
 
   const pageNum = formatNumber(n)
   return (
-    <div className="pdf-page" data-page={n} data-state={state} style={{ aspectRatio: `1 / ${ratio}` }} aria-label={t('preview.pdf.pageAria', { page: pageNum })}>
+    <div
+      ref={(el) => register(n, el)}
+      className="pdf-page"
+      role="region"
+      data-page={n}
+      data-state={state}
+      style={{ aspectRatio: `1 / ${ratio}` }}
+      aria-label={t('preview.pdf.pageAria', { page: pageNum })}
+    >
       <div ref={box} className="pdf-page-canvas" />
       {state === 'failed' && <span className="pdf-page-note">{t('preview.pdf.pageFailed', { page: pageNum })}</span>}
     </div>
   )
-}
+})

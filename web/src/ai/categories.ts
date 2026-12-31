@@ -6,6 +6,7 @@
 // stored. No DOM, no model code: the vectors come in from the caller.
 
 import type { DriveCategories, SearchEntry } from '@0gdrive/core'
+import { SimilarityMatrixCache } from './discover'
 import { cosineQ, dequantize, likenessOf, likenessShift } from './searchcore'
 
 export type CategoryKind = 'type' | 'topic' | 'own'
@@ -172,14 +173,12 @@ export const GROW = {
   maxFiles: 800,
 }
 
-const dot = (a: Float32Array, b: Float32Array) => {
-  let s = 0
-  for (let i = 0; i < a.length; i++) s += a[i] * b[i]
-  return s
-}
-
 /** Files that join a growing category by resemblance: file id → category ids. */
-export function growJoins(files: CatFile[], user: DriveCategories | null | undefined): Map<string, string[]> {
+export function growJoins(
+  files: CatFile[],
+  user: DriveCategories | null | undefined,
+  simCache?: SimilarityMatrixCache
+): Map<string, string[]> {
   const out = new Map<string, string[]>()
   const ids = new Set(files.map((f) => f.id))
   const growing = (user?.own ?? [])
@@ -191,39 +190,78 @@ export function growJoins(files: CatFile[], user: DriveCategories | null | undef
     .filter((c) => c.put.size >= GROW.need)
   if (growing.length === 0) return out
   // text files with their own text read: as Suggest categories groups them
-  const pool = files
+  const rawPool = files
     .filter((f) => f.search?.e && f.search.t && !f.search.c)
     .sort((a, b) => (b.uploadedAt ?? 0) - (a.uploadedAt ?? 0))
     .slice(0, GROW.maxFiles)
-  const vecs = pool.map((f) => likenessOf(f.search!)!)
-  const shift = pool.map((f) => likenessShift(f.search!))
-  for (let i = 0; i < pool.length; i++) {
+  const pool: CatFile[] = []
+  const vecs: Float32Array[] = []
+  const shift: number[] = []
+  for (const f of rawPool) {
+    if (!f.search) continue
+    const lk = likenessOf(f.search)
+    if (!lk) continue
+    pool.push(f)
+    vecs.push(lk)
+    shift.push(likenessShift(f.search))
+  }
+  const poolLen = pool.length
+  if (poolLen === 0) return out
+
+  const cache = simCache ?? new SimilarityMatrixCache()
+  const simMatrix = cache.compute(pool, vecs, shift)
+
+  const topScores = new Float32Array(GROW.k)
+  const topIndices = new Int32Array(GROW.k)
+  for (let i = 0; i < poolLen; i++) {
     const id = pool[i].id
-    const sims = vecs.map((v, j) => (j === i ? -Infinity : dot(vecs[i], v) - shift[i] - shift[j]))
-    const nearest = sims
-      .map((s, j) => ({ s, j }))
-      .sort((a, b) => b.s - a.s)
-      .slice(0, GROW.k)
-      .map((x) => pool[x.j].id)
+    const rowOff = i * poolLen
+    topScores.fill(-Infinity)
+    topIndices.fill(-1)
+    for (let j = 0; j < poolLen; j++) {
+      if (j === i) continue
+      const s = simMatrix[rowOff + j]
+      if (s > topScores[GROW.k - 1]) {
+        let pos = GROW.k - 1
+        while (pos > 0 && s > topScores[pos - 1]) {
+          topScores[pos] = topScores[pos - 1]
+          topIndices[pos] = topIndices[pos - 1]
+          pos--
+        }
+        topScores[pos] = s
+        topIndices[pos] = j
+      }
+    }
     for (const c of growing) {
       if (c.put.has(id) || c.out.has(id)) continue
-      if (nearest.filter((n) => c.put.has(n)).length < GROW.need) continue
+      let nearHits = 0
+      for (let t = 0; t < GROW.k; t++) {
+        const idx = topIndices[t]
+        if (idx >= 0 && c.put.has(pool[idx].id)) nearHits++
+      }
+      if (nearHits < GROW.need) continue
       let sum = 0
       let n = 0
-      pool.forEach((f, j) => {
-        if (c.put.has(f.id)) {
-          sum += sims[j]
+      for (let j = 0; j < poolLen; j++) {
+        if (c.put.has(pool[j].id)) {
+          sum += simMatrix[rowOff + j]
           n++
         }
-      })
-      if (n > 0 && sum / n >= GROW.floor) out.set(id, [...(out.get(id) ?? []), c.id])
+      }
+      if (n > 0 && sum / n >= GROW.floor) {
+        let list = out.get(id)
+        if (!list) {
+          list = []
+          out.set(id, list)
+        }
+        list.push(c.id)
+      }
     }
   }
   return out
 }
 
-/** A file's topics from its search entry: up to 2, best first. */
-export function topicsOf(file: CatFile, vecs: TopicVecs | null): string[] {
+function topicsOfWithVec(file: CatFile, vecs: TopicVecs | null, v: Int8Array | null): string[] {
   const e = file.search
   if (!e) return []
   if (e.c) {
@@ -237,8 +275,7 @@ export function topicsOf(file: CatFile, vecs: TopicVecs | null): string[] {
     }
     return out.slice(0, 2)
   }
-  if (!e.e || !vecs) return []
-  const v = dequantize(e.e)
+  if (!v || !vecs) return []
   let i = 0
   const fits = TOPICS.map((t) => {
     let best = -1
@@ -262,11 +299,23 @@ export function topicsOf(file: CatFile, vecs: TopicVecs | null): string[] {
   return [first.id]
 }
 
+/** A file's topics from its search entry: up to 2, best first. */
+export function topicsOf(file: CatFile, vecs: TopicVecs | null): string[] {
+  const e = file.search
+  return topicsOfWithVec(file, vecs, e && !e.c && e.e && vecs ? dequantize(e.e) : null)
+}
+
+function fitsOwnWithVec(file: CatFile, nameVec: ArrayLike<number> | undefined, v: Int8Array | null): boolean {
+  const e = file.search
+  if (!e || !v || !nameVec) return false
+  return cosineQ(nameVec, v) >= (nameOnly(e) ? CATEGORIZE.nameOnlyOwnMinFit : CATEGORIZE.ownMinFit)
+}
+
 /** Whether a file fits one of the user's own categories, by its name's vector. */
 export function fitsOwn(file: CatFile, nameVec: ArrayLike<number> | undefined): boolean {
   const e = file.search
   if (!e?.e || !nameVec) return false
-  return cosineQ(nameVec, dequantize(e.e)) >= (nameOnly(e) ? CATEGORIZE.nameOnlyOwnMinFit : CATEGORIZE.ownMinFit)
+  return fitsOwnWithVec(file, nameVec, dequantize(e.e))
 }
 
 /**
@@ -301,7 +350,8 @@ export function groupFiles(
   files: CatFile[],
   user: DriveCategories | null | undefined,
   topicVecs: TopicVecs | null,
-  ownVecs: Map<string, ArrayLike<number>> | null
+  ownVecs: Map<string, ArrayLike<number>> | null,
+  simCache?: SimilarityMatrixCache
 ): Grouping {
   const own: Category[] = (user?.own ?? []).map((c) => ({ id: c.id, name: c.name, kind: 'own' }))
   // each file's categories, with why it's in each (the last reason found wins: a pin over the rest)
@@ -311,20 +361,41 @@ export function groupFiles(
     const cats = new Map<string, Reason>()
     const type = typeOf(f.name, f.mime)
     if (type) cats.set(type, 'type')
-    for (const t of topicsOf(f, topicVecs)) cats.set(t, topicReason(f.search))
-    for (const c of own) if (fitsOwn(f, ownVecs?.get(c.id))) cats.set(c.id, 'name')
+    const rawE = f.search?.e
+    const vec = rawE && (topicVecs || (own.length > 0 && ownVecs)) ? dequantize(rawE) : null
+    for (const t of topicsOfWithVec(f, topicVecs, vec)) cats.set(t, topicReason(f.search))
+    for (const c of own) if (fitsOwnWithVec(f, ownVecs?.get(c.id), vec)) cats.set(c.id, 'name')
     of.set(f.id, cats)
   }
   // kept categories grow by resemblance (with smart search on: the files have their vectors then)
-  if (topicVecs) for (const [id, cs] of growJoins(files, user)) for (const c of cs) of.get(id)!.set(c, 'grew')
+  if (topicVecs) {
+    for (const [id, cs] of growJoins(files, user, simCache)) {
+      const target = of.get(id)
+      if (!target) continue
+      for (const c of cs) target.set(c, 'grew')
+    }
+  }
   const known = new Set([...TYPES, ...TOPICS, ...own].map((c) => c.id))
   for (const p of user?.pins ?? []) {
     if (!ids.has(p.file) || !known.has(p.cat)) continue
-    if (p.in) of.get(p.file)!.set(p.cat, 'put')
-    else of.get(p.file)!.delete(p.cat)
+    const target = of.get(p.file)
+    if (!target) continue
+    if (p.in) target.set(p.cat, 'put')
+    else target.delete(p.cat)
   }
   const byCat = new Map<string, string[]>()
-  for (const f of files) for (const c of of.get(f.id)!.keys()) byCat.set(c, [...(byCat.get(c) ?? []), f.id])
+  for (const f of files) {
+    const entry = of.get(f.id)
+    if (!entry) continue
+    for (const c of entry.keys()) {
+      let list = byCat.get(c)
+      if (!list) {
+        list = []
+        byCat.set(c, list)
+      }
+      list.push(f.id)
+    }
+  }
   const categories = [...own, ...TOPICS, ...TYPES]
     .map((c) => ({ id: c.id, name: c.name, kind: c.kind, count: byCat.get(c.id)?.length ?? 0 }))
     .filter((c) => c.count > 0 || c.kind === 'own')
@@ -353,38 +424,4 @@ export const pin = (fileIds: string[], cat: string, inCat: boolean, keep?: Set<s
   const these = new Set(fileIds)
   const others = c.pins.filter((p) => !(p.cat === cat && these.has(p.file)) && (!keep || keep.has(p.file)))
   return { ...c, pins: [...others, ...fileIds.map((file) => ({ file, cat, in: inCat }))] }
-}
-
-// ─── A folder in sections ─────────────────────────────────────────────
-
-export interface Section<T> {
-  id: string
-  name: string
-  items: T[]
-}
-
-/**
- * `items` (a folder's files) in sections, each file once: under its first
- * own category, else its first topic, else its type, else "Other". In
- * category order (own, topics, types), Other last; files keep their order.
- */
-export function sectionsOf<T extends { id: string }>(items: T[], grouping: Grouping): Section<T>[] {
-  const order = grouping.categories
-  const rank = (kind: CategoryKind) => (kind === 'own' ? 0 : kind === 'topic' ? 1 : 2)
-  const sections = new Map<string, Section<T>>()
-  const other: Section<T> = { id: 'other', name: 'Other', items: [] }
-  for (const item of items) {
-    const cats = grouping.of.get(item.id) ?? []
-    const first = order
-      .filter((c) => cats.includes(c.id))
-      .sort((a, b) => rank(a.kind) - rank(b.kind))[0]
-    if (!first) {
-      other.items.push(item)
-      continue
-    }
-    if (!sections.has(first.id)) sections.set(first.id, { id: first.id, name: first.name, items: [] })
-    sections.get(first.id)!.items.push(item)
-  }
-  const out = order.filter((c) => sections.has(c.id)).map((c) => sections.get(c.id)!)
-  return other.items.length ? [...out, other] : out
 }

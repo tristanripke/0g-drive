@@ -39,15 +39,26 @@ export interface TreeNode {
 
 export function buildTree(folders: string[]): TreeNode[] {
   const root: TreeNode[] = []
-  for (const f of [...folders].sort()) {
+  const childMaps = new WeakMap<TreeNode[], Map<string, TreeNode>>()
+  const getMap = (level: TreeNode[]) => {
+    let map = childMaps.get(level)
+    if (!map) {
+      map = new Map()
+      childMaps.set(level, map)
+    }
+    return map
+  }
+  for (const f of folders.toSorted()) {
     const parts = f.split('/')
     let level = root
     let path = ''
     for (const p of parts) {
-      path = path ? path + '/' + p : p
-      let node = level.find((n) => n.name === p)
+      path = path ? `${path}/${p}` : p
+      const map = getMap(level)
+      let node = map.get(p)
       if (!node) {
         node = { name: p, path, children: [] }
+        map.set(p, node)
         level.push(node)
       }
       level = node.children
@@ -68,7 +79,7 @@ export function treeOrder(paths: string[]): string[] {
 }
 
 export function subFolders(drive: DriveState, path: string): string[] {
-  const prefix = path === '' ? '' : path + '/'
+  const prefix = path === '' ? '' : `${path}/`
   return drive.paths
     .filter((f) => f.startsWith(prefix) && f.slice(prefix.length).indexOf('/') === -1)
     .sort()

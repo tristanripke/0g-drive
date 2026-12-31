@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import qrcode from 'qrcode-generator'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   WALLET_APPS,
   cancelWalletConnect,
@@ -13,24 +12,36 @@ import {
 } from './walletConnect'
 import { isTouchDevice } from './OpenInWallet'
 import { closeOnBackdrop } from './backdrop'
+import { useI18n } from './i18n'
+import { useModalLayer } from './useModalLayer'
+import { useSheetDrag } from './useSheetDrag'
 
-import { t } from './i18n'
 /** The pairing link as a QR code (SVG path, dark modules on white). */
 function QrCode({ text }: { text: string }) {
-  const { size, path } = useMemo(() => {
-    const qr = qrcode(0, 'M')
-    qr.addData(text)
-    qr.make()
-    const n = qr.getModuleCount()
-    let d = ''
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`
-    return { size: n, path: d }
+  const { t } = useI18n()
+  const [qrData, setQrData] = useState<{ size: number; path: string } | null>(null)
+  useEffect(() => {
+    let alive = true
+    void import('qrcode-generator').then(({ default: qrcode }) => {
+      if (!alive) return
+      const qr = qrcode(0, 'M')
+      qr.addData(text)
+      qr.make()
+      const n = qr.getModuleCount()
+      let d = ''
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`
+      setQrData({ size: n, path: d })
+    })
+    return () => {
+      alive = false
+    }
   }, [text])
+  if (!qrData) return <div className="wc-qr" aria-hidden="true" />
   // a 4-module quiet zone, as scanners expect
   return (
-    <svg className="wc-qr" viewBox={`-4 -4 ${size + 8} ${size + 8}`} role="img" aria-label={t("wc.qrAria")} shapeRendering="crispEdges">
-      <rect x="-4" y="-4" width={size + 8} height={size + 8} fill="#fff" />
-      <path d={path} fill="#000" />
+    <svg className="wc-qr" viewBox={`-4 -4 ${qrData.size + 8} ${qrData.size + 8}`} role="img" aria-label={t('wc.qrAria')} shapeRendering="crispEdges">
+      <rect x="-4" y="-4" width={qrData.size + 8} height={qrData.size + 8} fill="#fff" />
+      <path d={qrData.path} fill="#000" />
     </svg>
   )
 }
@@ -41,9 +52,13 @@ function QrCode({ text }: { text: string }) {
  * waits in a wallet that isn't in this browser.
  */
 export function WalletConnectDialog() {
+  const { t, renderWithSlots } = useI18n()
   const s = useSyncExternalStore(subscribeWc, wcState)
   const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModalLayer(dialogRef, { active: Boolean(s.uri) })
+  useSheetDrag(dialogRef, { active: Boolean(s.uri), onClose: cancelWalletConnect })
   const touch = isTouchDevice()
 
   useEffect(() => {
@@ -60,59 +75,69 @@ export function WalletConnectDialog() {
   }, [s.uri])
 
   if (s.uri) {
-    const copy = () => void navigator.clipboard?.writeText(s.uri!).then(() => setCopied(true), () => undefined)
+    const uri = s.uri
+    const copy = () => void navigator.clipboard?.writeText(uri).then(() => setCopied(true), () => undefined)
     return (
       <div className="modal-backdrop" {...closeOnBackdrop(cancelWalletConnect)}>
-        <div className="modal wc-dialog" role="dialog" aria-label={t("wc.dialogAria")} onClick={(e) => e.stopPropagation()}>
+        <div
+          ref={dialogRef}
+          className="modal wc-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('wc.dialogAria')}
+          tabIndex={-1}
+        >
+          <div className="sheet-grab" aria-hidden="true" />
           {touch ? (
             <>
-              <h2>{t("wc.connectAppTitle")}</h2>
+              <h2>{t('wc.connectAppTitle')}</h2>
               {s.waitingFor ? (
-                <p className="wc-waiting">
-                  {t("legacy.walletconnectdialog.approve_the_connection_in")} {s.waitingFor}{t("legacy.walletconnectdialog.then_come_back_to_this_page")}
-                </p>
+                <p className="wc-waiting">{t('wc.approveWaiting', { wallet: s.waitingFor })}</p>
               ) : (
-                <p className="muted">{t("legacy.walletconnectdialog.pick_the_wallet_app_on_this_phone_it")}</p>
+                <p className="muted">{t('wc.choosePhone')}</p>
               )}
               <div className="wallet-apps">
                 {WALLET_APPS.map((app) => (
-                  <a key={app.id} className="btn wallet-app" href={connectLink(app, s.uri!)} rel="noopener" onClick={() => connectingVia(app)}>
+                  <a key={app.id} className="btn wallet-app" href={connectLink(app, uri)} rel="noopener" onClick={() => connectingVia(app)}>
                     {app.name}
                   </a>
                 ))}
               </div>
               <p className="muted small-print">
-                {t("legacy.walletconnectdialog.another_wallet")}{' '}
-                <button className="link" type="button" onClick={copy}>
-                  {copied ? t("share.linkCopied") : t("wc.copyConnectionLink")}
-                </button>{' '}
-                {t("legacy.walletconnectdialog.and_paste_it_in_its_walletconnect_sc")}{' '}
-                <button className="link" type="button" onClick={() => setShowQr((v) => !v)}>
-                  {showQr ? t("wc.hideQr") : t("wc.showQr")}
-                </button>{' '}
-                {t("legacy.walletconnectdialog.to_scan_from_another_device")}
+                {renderWithSlots('wc.otherTouchFoot', {
+                  copy: (
+                    <button className="link" type="button" onClick={copy}>
+                      {copied ? t('share.linkCopied') : t('wc.copyConnectionLink')}
+                    </button>
+                  ),
+                  qr: (
+                    <button className="link" type="button" onClick={() => setShowQr((v) => !v)}>
+                      {showQr ? t('wc.hideQr') : t('wc.showQr')}
+                    </button>
+                  ),
+                })}
               </p>
               {showQr && <QrCode text={s.uri} />}
             </>
           ) : (
             <>
-              <h2>{t("legacy.walletconnectdialog.scan_with_your_phone_s_wallet")}</h2>
+              <h2>{t('wc.scanTitle')}</h2>
               <QrCode text={s.uri} />
-              <p className="muted">
-                {t("legacy.walletconnectdialog.open_your_wallet_app_metamask_trust_")}
-              </p>
+              <p className="muted">{t('wc.scanDesc')}</p>
               <p className="muted small-print">
-                {t("legacy.walletconnectdialog.a_desktop_wallet")}{' '}
-                <button className="link" type="button" onClick={copy}>
-                  {copied ? t("share.linkCopied") : t("wc.copyConnectionLink")}
-                </button>{' '}
-                {t("legacy.walletconnectdialog.and_paste_it_there")}
+                {renderWithSlots('wc.otherDesktopFoot', {
+                  copy: (
+                    <button className="link" type="button" onClick={copy}>
+                      {copied ? t('share.linkCopied') : t('wc.copyConnectionLink')}
+                    </button>
+                  ),
+                })}
               </p>
             </>
           )}
           <div className="modal-actions">
-            <button className="btn" onClick={cancelWalletConnect}>
-              {t("common.cancel")}
+            <button className="btn" type="button" onClick={cancelWalletConnect}>
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -122,13 +147,13 @@ export function WalletConnectDialog() {
 
   if (s.pending > 0) {
     const link = touch ? walletAppLink() : null
-    const who = s.peer ?? 'your wallet'
+    const who = s.peer ?? t('wc.yourWallet')
     return (
       <div className="wc-approve" role="status">
-        <span>{touch ? t("legacy.walletconnectdialog.approve_in_p0_then_come_back_here", { p0: who }) : t("legacy.walletconnectdialog.approve_on_your_phone_in_p0", { p0: who })}</span>
+        <span>{touch ? t('wc.approveTouch', { wallet: who }) : t('wc.approveDesktop', { wallet: who })}</span>
         {link && (
           <a className="btn primary" href={link} rel="noopener">
-            {t("legacy.walletconnectdialog.open")} {who}
+            {t('wc.openWallet', { wallet: who })}
           </a>
         )}
       </div>
@@ -139,23 +164,28 @@ export function WalletConnectDialog() {
 
 /** With ?debug=wc: WalletConnect's log on the page, for a phone without a console. */
 export function WalletConnectDebug() {
+  const { t } = useI18n()
+  const enabled = wcDebugEnabled()
   const [, setTick] = useState(0)
   const [copied, setCopied] = useState(false)
-  useEffect(() => subscribeWc(() => setTick((t) => t + 1)), [])
-  if (!wcDebugEnabled()) return null
+  useEffect(() => {
+    if (!enabled) return
+    return subscribeWc(() => setTick((tk) => tk + 1))
+  }, [enabled])
+  if (!enabled) return null
   const lines = wcDebugLog()
   const copy = () => {
     void navigator.clipboard?.writeText(lines.join('\n')).then(() => setCopied(true))
   }
   return (
-    <section className="wc-debug" aria-label={t("wc.debugTitle")}>
+    <section className="wc-debug" aria-label={t('wc.debugTitle')}>
       <div className="wc-debug-head">
-        <strong>{t("wc.debugTitle")}</strong>
-        <button className="btn small" onClick={copy}>
-          {copied ? t("common.copied") : t("common.copy")}
+        <strong>{t('wc.debugTitle')}</strong>
+        <button className="btn small" type="button" onClick={copy}>
+          {copied ? t('common.copied') : t('common.copy')}
         </button>
       </div>
-      <pre>{lines.slice(-80).join('\n') || t("wc.debugEmpty")}</pre>
+      <pre>{lines.slice(-80).join('\n') || t('wc.debugEmpty')}</pre>
     </section>
   )
 }
