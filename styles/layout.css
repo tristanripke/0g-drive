@@ -348,7 +348,7 @@
   .action-bar .crumb-more { display: contents; }
   .header:has(.status-pill.warn) .brand-name { display: none; }
   .app:not(.standalone-view) { background: var(--phone-surface); }
-  .app {
+  .app, .boot-splash {
     --fs-xs: 14px;
     --fs-sm: 14px;
     --fs-md: 16px;

@@ -1573,7 +1573,7 @@
   const widthOf = (state, look = W.look) => widthsMap[look === "upstream" ? "upstream" : "0g-ai"].get(state) ?? 1280;
 
   W.size = () => {
-    const app = root.querySelector(".app");
+    const app = root.querySelector("[data-surface]");
     app.style.minHeight = "0";
     const height = Math.ceil(app.getBoundingClientRect().height);
     app.style.minHeight = "";
@@ -1582,6 +1582,7 @@
   };
 
   function show(state, args) {
+    const fresh = current !== state;
     W.dragDrop?.reset();
     const screens = screensFor(W.look);
     root.innerHTML = screens[state](args);
@@ -1598,6 +1599,7 @@
     syncAssistRole();
     W.focus.hold(root);
     uploadTray.sync();
+    W.bootSplash.sync(root, { fresh });
   }
   W.show = show;
   window.addEventListener("resize", () => {
@@ -3414,6 +3416,10 @@
   const LIST_HINT = "Open My drive and click through: every view, menu and dialog works.";
   const TO_UPSTREAM = {
     "start": "start",
+    "boot-splash": "start",
+    "boot-splash-status": "start",
+    "boot-splash-stalled": "start",
+    "boot-splash-stalled-phone": "start-phone",
     "start-phone": "start-phone",
     "start-landscape": "start",
     "wallet-picker": "wallet-picker",

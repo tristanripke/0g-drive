@@ -10,6 +10,11 @@
   const start = () => page(welcome());
   for (const name of ["start", "start-phone", "start-landscape"]) W.define(name, start);
 
+  const bootClock = !W.query.has("capture") || W.query.has("shell");
+  W.define("boot-splash", () => UI.bootSplash({ clock: bootClock }));
+  W.define("boot-splash-status", () => UI.bootSplash({ stage: "status" }));
+  for (const name of ["boot-splash-stalled", "boot-splash-stalled-phone"]) W.define(name, () => UI.bootSplash({ stage: "stalled" }));
+
   const field = ({ id, name, type = "text", placeholder = "", value = "", mode, error, prefix, visible = false, mono = false }) =>
     `<div class="form-field"><label class="${visible ? "form-field-label" : "sr-only"}" for="${id}">${name}</label>${prefix ? `<div class="funds-amount"><span aria-hidden="true">${prefix}</span>` : ""}<input class="key-input item-text${mono ? " mono" : ""}" id="${id}" type="${type}"${mode ? ` inputmode="${mode}"` : ""} placeholder="${placeholder}" value="${value}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}>${prefix ? "</div>" : ""}</div>`;
   const step = ({ title, reason, status = "", input = "", error, errorFor, main, foot = "", backTo, go, overlay = "", cardClass = "" }) => {

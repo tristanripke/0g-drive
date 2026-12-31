@@ -382,7 +382,7 @@
 
   --tree-caret-size: 24px;
   --tree-chevron-size: 12px;
-  --tree-folder-icon: 15px;
+  --tree-folder-icon: 16px;
   --tree-indent: 12px;
   --tree-label-h: 28px;
   --tree-bg-hover: var(--nav-bg-hover);
@@ -532,6 +532,26 @@
   --hero-float-y: -1.8px;
   --hero-sway-y: -0.9px;
   --hero-sway-origin: 24.5px 29px;
+
+  --boot-bg: var(--bg);
+  --boot-min-h: 100svh;
+  --boot-pad: env(safe-area-inset-top) max(var(--gap-wide), env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--gap-wide), env(safe-area-inset-left));
+  --boot-logo-h: 40px;
+  --boot-logo-gap: var(--gap-wide);
+  --boot-name-fs: var(--fs-2xl);
+  --boot-logo-ink: var(--logo);
+  --boot-gap: var(--gap-section);
+  --boot-escape-gap: var(--gap);
+  --boot-status-fs: var(--fs-md);
+  --boot-status-text: var(--muted);
+  --boot-status-h: 1lh;
+  --boot-escape-h: var(--touch);
+  --boot-escape-pad-x: var(--gap-group);
+  --boot-fade-dur: 0.32s;
+  --boot-pulse-dur: 2.4s;
+  --boot-pulse-dim: 0.72;
+  --boot-pulse-scale: 0.96;
+  --boot-elapsed: 0ms;
 
   --selbar-pad: 4px 4px 4px 16px;
   --selbar-radius: var(--r-pill);
@@ -765,6 +785,8 @@
   --specimen-radius-line-w: 2px;
   --specimen-icon-box: 44px;
   --specimen-drop-tile-w: 220px;
+  --specimen-boot-w: 280px;
+  --specimen-boot-h: 320px;
 
   --ask-width: 400px;
   --ask-bg: var(--panel);

@@ -337,6 +337,29 @@ tr.folder-row { display: table-row; padding: 0; border-bottom: 0; }
   .start-icon .motion-sway { transform-box: view-box; transform-origin: var(--hero-sway-origin); animation: motion-sway var(--hero-sway-dur) ease-in-out infinite; }
 }
 
+.boot-splash {
+  display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr); justify-items: center;
+  min-height: var(--boot-min-h); margin: 0; padding: var(--boot-pad); background: var(--boot-bg); text-align: center;
+}
+.boot-splash-logo { grid-row: 2; display: flex; align-items: center; gap: var(--boot-logo-gap); color: var(--boot-logo-ink); }
+.boot-splash-logo .logo-mark { height: var(--boot-logo-h); color: inherit; }
+.boot-splash-name { font-size: var(--boot-name-fs); font-weight: 600; line-height: 1; letter-spacing: var(--brand-tracking); }
+.boot-splash-foot { grid-row: 3; align-self: start; justify-self: stretch; display: flex; flex-direction: column; align-items: stretch; gap: var(--boot-escape-gap); padding-top: var(--boot-gap); }
+.boot-splash-status { min-height: var(--boot-status-h); margin: 0; color: var(--boot-status-text); font-size: var(--boot-status-fs); opacity: 0; transition: opacity var(--boot-fade-dur) var(--ease-out); }
+.boot-splash-escape {
+  display: inline-flex; align-self: center; align-items: center; justify-content: center; min-width: var(--touch); min-height: var(--boot-escape-h); padding-inline: var(--boot-escape-pad-x);
+  visibility: hidden; opacity: 0; transition: opacity var(--boot-fade-dur) var(--ease-out), visibility var(--boot-fade-dur);
+}
+.boot-splash:is([data-boot-stage="status"], [data-boot-stage="stalled"]) .boot-splash-status { opacity: 1; }
+.boot-splash[data-boot-stage="stalled"] .boot-splash-escape { visibility: visible; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .boot-splash-logo { animation: boot-pulse var(--boot-pulse-dur) ease-in-out calc(var(--boot-elapsed) * -1) infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot-splash-status, .boot-splash-escape { transition: none; }
+}
+.spec-page .boot-splash.spec-static { width: min(100%, var(--specimen-boot-w)); min-height: var(--specimen-boot-h); padding: 0 var(--gap-wide); border: var(--hairline) solid var(--border); border-radius: var(--r-md); }
+
 .shared-card { text-align: center; }
 .shared-card > .shared-icon { width: var(--shared-icon); height: var(--shared-icon); margin-bottom: var(--gap-wide); }
 .shared-icon .ficon { width: 100%; height: 100%; }

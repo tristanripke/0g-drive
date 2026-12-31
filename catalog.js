@@ -105,6 +105,35 @@ window.WebCatalog = [
         "empty",
         "The new, empty drive",
         1280
+      ],
+      [
+        "boot-splash",
+        "Reload of a returning session",
+        1280
+      ],
+      [
+        "boot-splash-status",
+        "Reload: opening the drive",
+        1280,
+        {
+          "under": "boot-splash"
+        }
+      ],
+      [
+        "boot-splash-stalled",
+        "Reload: the wait stalls",
+        1280,
+        {
+          "under": "boot-splash"
+        }
+      ],
+      [
+        "boot-splash-stalled-phone",
+        "Reload stalls, on a phone",
+        390,
+        {
+          "under": "boot-splash"
+        }
       ]
     ]
   },

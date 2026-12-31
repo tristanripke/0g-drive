@@ -32,25 +32,25 @@ svg[stroke-width="1.75"],
 svg[stroke-width="1.6"],
 svg [stroke-width="1.75"] { stroke-width: var(--icon-stroke); }
 
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar { width: calc(var(--scroll-gap) + var(--scroll-thumb-size) + var(--scroll-end)); height: calc(var(--scroll-gap) + var(--scroll-thumb-size) + var(--scroll-end)); }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-button { display: none; }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-track { background: var(--scroll-track); }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-track:vertical { margin-block: var(--scroll-track-start) var(--scroll-track-end); }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-track:horizontal { margin-inline: var(--scroll-track-start) var(--scroll-track-end); }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-thumb {
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar { width: calc(var(--scroll-gap) + var(--scroll-thumb-size) + var(--scroll-end)); height: calc(var(--scroll-gap) + var(--scroll-thumb-size) + var(--scroll-end)); }
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-button { display: none; }
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-track { background: var(--scroll-track); }
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-track:vertical { margin-block: var(--scroll-track-start) var(--scroll-track-end); }
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-track:horizontal { margin-inline: var(--scroll-track-start) var(--scroll-track-end); }
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-thumb {
   border: var(--scroll-flush) solid transparent;
   background: var(--scroll-thumb) padding-box;
   border-width: var(--scroll-block) var(--scroll-end) var(--scroll-block) var(--scroll-gap);
   border-radius: calc(var(--scroll-gap) + var(--scroll-thumb-radius)) calc(var(--scroll-end) + var(--scroll-thumb-radius)) calc(var(--scroll-end) + var(--scroll-thumb-radius)) calc(var(--scroll-gap) + var(--scroll-thumb-radius)) / calc(var(--scroll-block) + var(--scroll-thumb-radius));
 }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-thumb:horizontal {
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-thumb:horizontal {
   border-width: var(--scroll-gap) var(--scroll-block) var(--scroll-end);
   border-radius: calc(var(--scroll-block) + var(--scroll-thumb-radius)) / calc(var(--scroll-gap) + var(--scroll-thumb-radius)) calc(var(--scroll-gap) + var(--scroll-thumb-radius)) calc(var(--scroll-end) + var(--scroll-thumb-radius)) calc(var(--scroll-end) + var(--scroll-thumb-radius));
 }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
-:where(html:has(.app), .app, .app *)::-webkit-scrollbar-corner { background: transparent; }
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+:where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *)::-webkit-scrollbar-corner { background: transparent; }
 @supports not selector(::-webkit-scrollbar) {
-  :where(html:has(.app), .app, .app *) { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
+  :where(html:has(.app, .boot-splash), .app, .app *, .boot-splash, .boot-splash *) { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
 }
 
 @keyframes toast-in { from { opacity: 0; transform: translateY(var(--gap)); } }
@@ -63,6 +63,7 @@ svg [stroke-width="1.75"] { stroke-width: var(--icon-stroke); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes head-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes caret-blink { 50% { opacity: 0; } }
+@keyframes boot-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: var(--boot-pulse-dim); transform: scale(var(--boot-pulse-scale)); } }
 
 @media (prefers-reduced-motion: reduce) {
   .toast, .upload-drawer-body, .upload-drawer.open .upload-drawer-body, .upload-drawer-toggle .ico, .sidebar { animation: none; transition: none; }
