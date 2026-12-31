@@ -105,6 +105,9 @@ async function open(viewport, label) {
   return { context, page }
 }
 
+// on a phone the panel slides up as a sheet: wait until it stands still
+const sheetSettled = (page) => page.locator('.assist-panel').evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)))
+
 const assistantFrame = async (page) => {
   const iframe = page.locator('.assist-panel.open iframe')
   await iframe.waitFor()
@@ -125,12 +128,12 @@ async function ask(frame, question) {
   await frame.press('textarea', 'Enter')
   const turn = frame.locator('.turn').nth(before)
   // attached, not visible: on a phone, pointing at a control hides the panel
-  await turn.locator('.meta, .error').first().waitFor({ state: 'attached', timeout: 4 * 60_000 })
+  await turn.locator('.meta, .as-err').first().waitFor({ state: 'attached', timeout: 4 * 60_000 })
   return {
     answer: (await turn.locator('.a').textContent().catch(() => '')) ?? '',
     steps: await turn.locator('.steps li').allTextContents(),
     meta: (await turn.locator('.meta').textContent().catch(() => '')) ?? '',
-    error: (await turn.locator('.error').textContent().catch(() => null)) ?? null,
+    error: (await turn.locator('.as-err').textContent().catch(() => null)) ?? null,
     cites: await turn.locator('.cite').count(),
     turn,
   }
@@ -149,8 +152,8 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
+  await page.setInputFiles('input.file-picker', [
     { name: FILE_NAME, mimeType: 'text/plain', buffer: Buffer.from('private notes ' + Date.now()) },
   ])
   await page.locator('table .fname-btn', { hasText: FILE_NAME }).waitFor({ timeout: 8 * 60_000 })
@@ -162,8 +165,8 @@ try {
   // ── open the panel; isolation ──
   await page.getByRole('button', { name: 'Ask the assistant' }).click()
   const frame = await assistantFrame(page)
-  await frame.getByText('Ask about 0GDrive and 0G').waitFor({ timeout: 30_000 })
-  const keyLink = await frame.getByRole('link', { name: /Get a key/ }).getAttribute('href')
+  await frame.getByText('Connect your 0G API key').waitFor({ timeout: 30_000 })
+  const keyLink = await frame.getByRole('link', { name: /Create key at pc\.0g\.ai/ }).getAttribute('href')
   check('panel opens on key setup with a link to pc.0g.ai API keys', keyLink === 'https://pc.0g.ai/dashboard/api-keys', keyLink)
 
   const iso = await frame.evaluate(async () => {
@@ -203,7 +206,7 @@ try {
   // ── key setup ──
   await frame.fill('input[type=password]', 'sk-thisisnotarealkey000000')
   await frame.getByRole('button', { name: 'Save key' }).click()
-  const bad = await frame.locator('.error').textContent({ timeout: 30_000 })
+  const bad = await frame.locator('.as-err').textContent({ timeout: 30_000 })
   check('a wrong key is refused', /refused|key/i.test(bad), bad)
   await frame.fill('input[type=password]', routerKey)
   await frame.getByRole('button', { name: 'Save key' }).click()
@@ -220,39 +223,39 @@ try {
   let r = await ask(frame, 'How do I recover my drive if I lose my wallet?')
   check(
     'how-to answer: searched, mentions the recovery password + read-only, cites a source',
-    !r.error && r.steps.some((s) => s.startsWith('✓Searched')) && /recovery password/i.test(r.answer) && /read-only/i.test(r.answer) && r.cites > 0,
+    !r.error && r.steps.some((s) => s.startsWith('Searched')) && /recovery password/i.test(r.answer) && /read-only/i.test(r.answer) && r.cites > 0,
     `${r.meta} | ${r.cites} citations | steps: ${r.steps.join(' / ')} | ${r.answer.slice(0, 300).replace(/\s+/g, ' ')}`
   )
   await r.turn.locator('.cite').first().click()
   await frame.locator('.viewer .vline').first().waitFor({ timeout: 30_000 })
   const hit = await frame.locator('.viewer .vline.hit').count()
   check('citation opens the source viewer at the cited lines', hit > 0, `${hit} highlighted lines`)
-  await frame.getByRole('button', { name: 'Close source' }).click()
+  await frame.getByRole('button', { name: 'Back to answer' }).click()
 
   // ── Q2: the user's own setup ──
   r = await ask(frame, 'Is my drive backed up? Check my setup.')
   check(
     "own-setup answer uses drive_status, says recovery is on and the recovery password isn't set, and doesn't say on-chain",
-    !r.error && r.steps.some((s) => /drive’s status/.test(s)) && /recovery\b[^.]{0,60}\bon\b/i.test(r.answer) &&
+    !r.error && r.steps.some((s) => /Checked drive status/.test(s)) && /recovery\b[^.]{0,60}\bon\b/i.test(r.answer) &&
       /password[^.]{0,60}(not|isn’t|isn't)\b[^.]{0,20}set|(not|no)\b[^.]{0,30}(recovery )?password/i.test(r.answer) && !/on-chain|on chain/i.test(r.answer),
     r.answer.replace(/\s+/g, ' ')
   )
 
   // ── Q3: where is it → highlight in the drive ──
   const pulsed = page.waitForFunction(
-    () => !!document.querySelector('.sec-row[data-row="password"] > .guide-pulse'),
+    () => !!document.querySelector('#security [data-row="password"].guide-pulse'),
     null,
     { timeout: 4 * 60_000, polling: 100 }
   )
   r = await ask(frame, 'Where do I set a recovery password?')
   const shown = await pulsed.then(() => true, () => false)
-  check('"where" question highlights the Password row in the drive', !r.error && shown && r.steps.some((s) => /Pointed at/.test(s)), `${r.steps.join(' / ')} | ${r.answer.slice(0, 160).replace(/\s+/g, ' ')}`)
+  check('"where" question highlights the Password row in the drive', !r.error && shown && r.steps.some((s) => /Highlighted/.test(s)), `${r.steps.join(' / ')} | ${r.answer.slice(0, 160).replace(/\s+/g, ' ')}`)
 
   // ── Q4: 0G internals from GitHub source ──
   r = await ask(frame, 'In the 0G storage contracts (Solidity), which function does an upload call to register a file, and which event does it emit? Check the source.')
   check(
     'protocol answer reads 0G contract source and names submit + the Submit event',
-    !r.error && r.steps.some((s) => /Read .*(Flow|flow)|Looked for files/.test(s)) && /submit/i.test(r.answer) && /Submit\b/.test(r.answer),
+    !r.error && r.steps.some((s) => /Read .*(Flow|flow)|Searched files for/.test(s)) && /submit/i.test(r.answer) && /Submit\b/.test(r.answer),
     `${r.meta} | ${r.steps.join(' / ')}`
   )
 
@@ -281,16 +284,18 @@ try {
   check('phone: Ask button is a ≥44 px touch target inside the screen', fab && fab.width >= 44 && fab.height >= 44 && fab.x + fab.width <= 390, JSON.stringify(fab))
   await M.page.getByRole('button', { name: 'Ask the assistant' }).click()
   const mf = await assistantFrame(M.page)
-  await mf.getByText('Ask about 0GDrive and 0G').waitFor({ timeout: 30_000 })
+  await mf.getByText('Connect your 0G API key').waitFor({ timeout: 30_000 })
+  await sheetSettled(M.page)
   const panel = await M.page.locator('.assist-panel.open').boundingBox()
+  const sheetTop = await M.page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ask-sheet-top')))
   const setupLayout = await mf.evaluate(() => ({
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     inputFont: getComputedStyle(document.querySelector('input[type=password]')).fontSize,
   }))
   check(
-    'phone: panel is full-screen, no horizontal overflow, 16px key input',
-    panel && Math.round(panel.width) === 390 && Math.round(panel.height) === 844 && setupLayout.overflow === 0 && setupLayout.inputFont === '16px',
-    JSON.stringify({ panel, ...setupLayout })
+    'phone: panel is a full-width sheet down to the bottom of the screen, no horizontal overflow, 16px key input',
+    panel && Math.round(panel.width) === 390 && Math.round(panel.y) === sheetTop && Math.round(panel.y + panel.height) === 844 && setupLayout.overflow === 0 && setupLayout.inputFont === '16px',
+    JSON.stringify({ panel, sheetTop, ...setupLayout })
   )
   await mf.fill('input[type=password]', routerKey)
   await mf.getByRole('button', { name: 'Save key' }).click()
@@ -314,6 +319,7 @@ try {
     chatLayout.overflow === 0 && chatLayout.textareaFont === '16px' && chatLayout.closeBtn >= 40,
     JSON.stringify(chatLayout)
   )
+  await sheetSettled(M.page)
   await mf2.getByRole('button', { name: 'Close assistant' }).click()
   // closing is a message to the drive page: give it a moment
   const xClosed = await M.page.locator('.assist-panel.open').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false)
@@ -321,6 +327,7 @@ try {
   await M.context.close()
 } catch (err) {
   check('run completed', false, err.message.split('\n')[0])
+  await drivePage?.locator('.sidebar').getByRole('button', { name: 'Activity' }).click({ timeout: 3000 }).catch(() => {})
   const activity = await drivePage?.$$eval('.activity li', (els) => els.slice(0, 10).map((e) => e.textContent)).catch(() => [])
   console.log('activity:\n  ' + (activity ?? []).join('\n  '))
 } finally {

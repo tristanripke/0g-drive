@@ -128,19 +128,22 @@ try {
   await page.reload()
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
 
   // the password dialog, as reported
-  await page.locator('.sec-row[data-row="password"] button').click()
-  const pw = page.getByPlaceholder(/new password/)
+  await page.locator('.sidebar').getByRole('button', { name: 'Settings' }).click()
+  await page.locator('#security [data-row="password"] button').click()
+  const pw = page.getByLabel(/New password/)
   await pw.fill('correct horse battery staple')
   await backdropChecks('password dialog', pw, 'correct horse battery staple')
 
   // the rename dialog
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('backdrop probe\n') }])
-  await page.getByRole('button', { name: 'Rename' }).first().waitFor({ timeout: 5 * 60_000 })
-  await page.getByRole('button', { name: 'Rename' }).first().click()
+  await page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
+  await page.setInputFiles('input.file-picker', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('backdrop probe\n') }])
+  const rename = page.locator('table tr', { has: page.locator('.fname-btn', { hasText: 'notes.txt' }) }).getByRole('button', { name: 'Rename' })
+  await rename.waitFor({ timeout: 5 * 60_000 })
+  await rename.click()
   const nameField = page.locator('.modal-backdrop .modal input').first()
   await nameField.waitFor()
   const current = await nameField.inputValue()

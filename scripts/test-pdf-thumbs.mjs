@@ -196,12 +196,12 @@ try {
   await connectExtension(page)
   // setup: an email sign-in to 0G Storage, then 3 signatures
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
 
   // as before PDF thumbnails: pdf.js's worker can't load, so no thumbnail is stored
   await page.route('**/pdf.worker*', (r) => r.abort())
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.setInputFiles('input.file-picker', [
     { name: 'old-scan.pdf', mimeType: '', buffer: pdf('0 0.8 0') },
     { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nthis is not really a PDF\n') },
   ])
@@ -211,9 +211,9 @@ try {
   check('without pdf.js: no thumbnail stored, the upload still went through', !list['old-scan.pdf'], JSON.stringify(list))
   await page.unroute('**/pdf.worker*')
   await page.reload() // reconnects by itself; pdf.js loads afresh
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 3 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 3 * 60_000 })
 
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: 'report.pdf', mimeType: 'application/pdf', buffer: pdf('1 0 0') }])
+  await page.setInputFiles('input.file-picker', [{ name: 'report.pdf', mimeType: 'application/pdf', buffer: pdf('1 0 0') }])
   await listed(['report.pdf'])
   step('report.pdf uploaded')
   await page.waitForFunction(() => document.querySelectorAll('table img.fthumb').length >= 2, null, { timeout: 3 * 60_000 })

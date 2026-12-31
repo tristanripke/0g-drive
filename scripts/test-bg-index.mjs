@@ -106,12 +106,19 @@ const treeRow = (name) => page.locator('.sidebar .tree-row', { has: page.locator
 const treeLabel = (name) => page.locator('.sidebar .tree-label', { has: page.locator('.tree-name', { hasText: new RegExp(`^${name}$`) }) })
 const fileRow = (name) => page.locator('table tr', { has: page.locator('.fname-btn', { hasText: name }) })
 const upload = async (files) => {
-  await page.setInputFiles('.dropzone input[type=file]', files.map(([name, text, mimeType = 'text/plain']) => ({ name, mimeType, buffer: Buffer.from(text) })))
+  await page.setInputFiles('input.file-picker', files.map(([name, text, mimeType = 'text/plain']) => ({ name, mimeType, buffer: Buffer.from(text) })))
   for (const [name] of files) await fileRow(name).waitFor({ timeout: 8 * 60_000 })
-  await page.locator('.sidebar').getByText(/Syncing|Loading/).waitFor({ state: 'detached', timeout: 60_000 }).catch(() => {})
+  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 60_000, polling: 500 }).catch(() => {})
 }
-const toggle = page.locator('.sidebar .sec-toggle input')
-const status = () => page.locator('.sidebar .search-index').textContent({ timeout: 1000 }).catch(() => '')
+const settingsNav = page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true })
+const openSettings = () => settingsNav.click()
+const myDrive = () => page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
+const toggle = page.locator('#search input[type=checkbox]')
+// the status shows in Settings, Search and on-device AI: open it to read
+const status = async () => {
+  if (!(await page.locator('#search').count())) await settingsNav.click({ timeout: 2000 }).catch(() => undefined)
+  return page.locator('#search .search-index').textContent({ timeout: 1000 }).catch(() => '')
+}
 const waitStatus = async (re, timeout = 5 * 60_000) => {
   const end = Date.now() + timeout
   while (Date.now() < end) {
@@ -123,9 +130,9 @@ const waitStatus = async (re, timeout = 5 * 60_000) => {
 }
 const topHit = async (q) => {
   await page.getByPlaceholder(/Search your drive/).fill(q)
-  await page.locator('.results .result').first().waitFor({ timeout: 2 * 60_000 })
+  await page.locator('table tr.result').first().waitFor({ timeout: 2 * 60_000 })
   await page.waitForTimeout(1200) // the debounced, embedded query lands
-  const top = await page.locator('.results .result .fname-btn').first().textContent()
+  const top = await page.locator('table tr.result .fname-btn').first().textContent()
   await page.getByPlaceholder(/Search your drive/).fill('')
   return top.trim()
 }
@@ -141,9 +148,10 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
   promptAnswer = 'Recipes'
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await treeRow('Recipes').first().waitFor({ timeout: 5 * 60_000 })
   await treeLabel('Recipes').click()
   await upload([['carbonara.md', 'Spaghetti carbonara: guanciale, eggs, pecorino, black pepper. Boil the pasta al dente.']])
@@ -153,6 +161,7 @@ try {
 
   // ---- discovery + indexing on this device, no prompts
   const before = { txs, signs }
+  await openSettings()
   await toggle.check()
   const s1 = await waitStatus(/2 indexed on this device/)
   check('turned on, both files are found (two folders) and indexed on this device', /2 indexed on this device/.test(s1) && !/to index/.test(s1), JSON.stringify(s1))
@@ -161,6 +170,7 @@ try {
 
   // ---- the next change carries them (no prompt)
   const beforeUpload = { txs, signs }
+  await myDrive()
   await upload([['todo.txt', 'Buy groceries and call the plumber.']])
   const s2 = await waitStatus(/^(?![\s\S]*indexed on this device)/, 60_000)
   check('an upload in My drive saves both entries (Recipes too) with it, no wallet prompt',
@@ -171,27 +181,31 @@ try {
   check('…and search still finds them', (await topHit('pasta recipe')) === 'carbonara.md')
 
   // ---- Save from the sidebar; a file that can't be read
+  await openSettings()
   await toggle.uncheck()
+  await myDrive()
   await upload([
     ['budget.txt', 'Minutes of the quarterly budget meeting: marketing cut by fifteen percent.'],
     ['scan.pdf', '%PDF-1.4\nnot really a pdf\n', 'application/pdf'],
   ])
+  await openSettings()
   await toggle.check()
   const s4 = await waitStatus(/2 indexed on this device/)
   check('a file whose content can’t be read shows as indexed by name only', /1 indexed by name only/.test(s4), JSON.stringify(s4))
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.locator('.nav-toggle').click()
-  await page.locator('.sidebar .search-index').scrollIntoViewIfNeeded()
+  await openSettings()
+  await page.locator('#search .search-index').scrollIntoViewIfNeeded()
   const fit = await page.evaluate(() => {
-    const box = document.querySelector('.sidebar .search-index').getBoundingClientRect()
-    const save = document.querySelector('.sidebar .search-index button').getBoundingClientRect()
+    const box = document.querySelector('#search .search-index').getBoundingClientRect()
+    const save = document.querySelector('#search .search-index button').getBoundingClientRect()
     return { right: Math.round(box.right), saveRight: Math.round(save.right), saveW: Math.round(save.width), scroll: document.scrollingElement.scrollWidth }
   })
   check('phone (390 px): the status and Save fit', fit.right <= 390 && fit.saveRight <= 390 && fit.saveW > 0 && fit.scroll <= 390, JSON.stringify(fit))
 
   const beforeSave = { txs, signs }
-  await page.locator('.sidebar .search-index button', { hasText: 'Save' }).click()
+  await page.locator('#search .search-index button', { hasText: 'Save' }).click()
   const s5 = await waitStatus(/^(?![\s\S]*indexed on this device)/, 5 * 60_000)
   check('Save saves them with no wallet prompt', txs === beforeSave.txs && signs === beforeSave.signs && !/indexed on this device/.test(s5), `${txs - beforeSave.txs} transactions; status ${JSON.stringify(s5)}`)
   await page.setViewportSize({ width: 1280, height: 900 })

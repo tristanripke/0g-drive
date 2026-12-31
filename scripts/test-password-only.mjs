@@ -98,15 +98,16 @@ async function device({ width = 1280, withWallet = true } = {}) {
   return { context, page }
 }
 
-const status = (page, id) => page.locator(`.sec-row[data-row="${id}"] .sec-status`)
+const status = (page, id) => page.locator(`#security [data-row="${id}"] dd`).first()
+const nav = (page, name) => page.locator('.sidebar').getByRole('button', { name, exact: true })
 const row = (page, name) => page.locator('table tr', { has: page.locator('.fname-btn', { hasText: name }) })
 
 async function uploadAndWait(page, files) {
-  await page.setInputFiles('.dropzone input[type=file]', files)
+  await page.setInputFiles('input.file-picker', files)
   await page.waitForFunction(
     (names) => {
       const rows = [...document.querySelectorAll('.queue-item')]
-      return names.every((n) => rows.some((r) => r.textContent.includes(n) && (/in your drive/.test(r.textContent) || r.classList.contains('q-error'))))
+      return names.every((n) => rows.some((r) => r.textContent.includes(n) && (r.querySelector('.q-state.s-done') || r.classList.contains('q-error'))))
     },
     files.map((f) => f.name),
     { timeout: 8 * 60_000, polling: 1000 }
@@ -125,23 +126,30 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByText(/different signature when asked to sign the same message twice/).first().waitFor({ timeout: 60_000 })
-  const form = page.locator('form.password-setup')
+  await page.getByRole('heading', { name: 'Set up with a recovery password' }).waitFor({ timeout: 60_000 })
+  const form = page.locator('.step-card form')
   await form.waitFor({ timeout: 10_000 })
   check('an unstable signature stops setup (2 signatures, 0 tx) and offers a recovery password', prompts.sign === 2 && prompts.tx === 0, JSON.stringify(prompts))
 
   let p0 = { ...prompts }
   await form.locator('input').nth(0).fill(PASSWORD)
   await form.locator('input').nth(1).fill(PASSWORD + ' typo')
-  await form.getByRole('button', { name: 'Create with password' }).click()
-  await page.getByText('The two passwords don’t match.').waitFor({ timeout: 10_000 })
+  await form.getByRole('button', { name: 'Create my drive' }).click()
+  await page.getByText('The two passwords do not match.').waitFor({ timeout: 10_000 })
   check('mismatched passwords are refused before any prompt', prompts.sign === p0.sign && prompts.tx === p0.tx)
 
   await form.locator('input').nth(1).fill(PASSWORD)
-  await form.getByRole('button', { name: 'Create with password' }).click()
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await form.getByRole('button', { name: 'Create my drive' }).click()
+  // the key file is offered at once: a step before the drive opens
+  const nudge = page.locator('.step-card', { hasText: 'Your drive is ready' })
+  await nudge.waitFor({ timeout: 5 * 60_000 })
   check('drive created with the password: 1 signature, no transaction', prompts.sign === p0.sign + 1 && prompts.tx === p0.tx, `${prompts.sign - p0.sign} signature(s), ${prompts.tx - p0.tx} tx`)
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
+  const [download] = await Promise.all([page.waitForEvent('download'), nudge.getByRole('button', { name: 'Export key file' }).click()])
+  const keyFile = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString())
+  await nudge.waitFor({ state: 'detached', timeout: 10_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 60_000 })
+  check('the key file is offered right after setup, and holds the drive key', keyFile.includes(`Key: ${masterKeyHex}`))
 
   const found = await findDriveByKey(V2_TESTNET, new RelayerClient(V2_TESTNET), wallet.address, hexToBytes(masterKeyHex))
   const card = found?.card
@@ -150,17 +158,13 @@ try {
       card.account === deriveStorageKey(hexToBytes(masterKeyHex)).address.toLowerCase(),
     JSON.stringify({ found: Boolean(found), password: Boolean(card?.wrappedUnderPassword), signature: Boolean(card?.wrappedUnderSignature), shareKey: Boolean(card?.shareKey) }))
 
+  await nav(page, 'Settings').click()
+  await page.locator('#security [data-row="password"] .sec-ok').waitFor({ timeout: 60_000 }).catch(() => undefined)
   check('security rows: Recovery "Password only", Password "Set", no Share key row (D52)',
     (await status(page, 'recovery').textContent()).includes('Password only') &&
       (await status(page, 'password').textContent()).includes('Set') &&
-      (await page.locator('.sec-row[data-row="share-key"]').count()) === 0)
-
-  const nudge = page.locator('.banner', { hasText: 'Your drive is ready.' })
-  await nudge.waitFor({ timeout: 10_000 })
-  const [download] = await Promise.all([page.waitForEvent('download'), nudge.getByRole('button', { name: 'Export key file' }).click()])
-  const keyFile = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString())
-  await nudge.waitFor({ state: 'detached', timeout: 10_000 })
-  check('the key file is offered right after setup, and holds the drive key', keyFile.includes(`Key: ${masterKeyHex}`))
+      (await page.locator('#security [data-row="share-key"]').count()) === 0)
+  await nav(page, 'My drive').click()
 
   await uploadAndWait(page, [{ name: 'tea.txt', mimeType: 'text/plain', buffer: Buffer.from('oolong, then sencha\n') }])
   check('an upload with no wallet prompt', prompts.sign === p0.sign + 1 && prompts.tx === p0.tx)
@@ -170,20 +174,20 @@ try {
   await d2.page.goto(base)
   await connectExtension(d2.page)
   await signInByEmail(d2.page)
-  const banner = d2.page.locator('.banner', { hasText: 'locked with a recovery password' })
+  const banner = d2.page.locator('.step-card', { hasText: 'Enter your recovery password' })
   await banner.waitFor({ timeout: 2 * 60_000 })
   check('a second device is offered a password restore only (no signature restore)',
     (await d2.page.getByRole('button', { name: 'Use password instead' }).count()) === 0)
   p0 = { ...prompts }
-  await banner.locator('input[placeholder="recovery password"]').fill('not the password at all')
-  await banner.getByRole('button', { name: 'Restore my drive' }).click()
+  await banner.getByLabel('Recovery password').fill('not the password at all')
+  await banner.getByRole('button', { name: 'Open my drive' }).click()
   await d2.page.getByText('Wrong recovery password.').waitFor({ timeout: 60_000 })
   check('a wrong password is refused', true)
-  await banner.locator('input[placeholder="recovery password"]').fill(PASSWORD)
-  await banner.getByRole('button', { name: 'Restore my drive' }).click()
+  await banner.getByLabel('Recovery password').fill(PASSWORD)
+  await banner.getByRole('button', { name: 'Open my drive' }).click()
   await row(d2.page, 'tea.txt').waitFor({ timeout: 3 * 60_000 })
   check('…the right one restores the drive with no wallet prompt, and its files', prompts.sign === p0.sign && prompts.tx === p0.tx, JSON.stringify(prompts))
-  check('…with uploads allowed (not read-only)', (await d2.page.getByRole('button', { name: 'New folder', exact: true }).count()) === 1 && !(await d2.page.textContent('body')).includes('Read-only.'))
+  check('…with uploads allowed (not read-only)', (await d2.page.getByRole('button', { name: 'New', exact: true }).count()) === 1 && !(await d2.page.textContent('body')).includes('Opened with a recovery password.'))
   await d2.context.close()
 } catch (err) {
   check('run completed', false, err.message.split('\n')[0])

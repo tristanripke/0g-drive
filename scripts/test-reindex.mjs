@@ -95,7 +95,13 @@ const AUTHORS = /Zeng|Xiang|Chen Wei|acme\.com/
 const BILL = 'notes.txt'
 const BILL_TEXT = 'Invoice no. 2025-031. Bill to: Acme Ltd. Web design services, 24 hours at 85 EUR. Subtotal 2,040.00, VAT 469.20, total due 2,509.20 within 30 days. Payment by bank transfer.'
 
-const status = () => page.locator('.sidebar .search-index').textContent({ timeout: 1000 }).catch(() => '')
+const settingsNav = page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true })
+const openSettings = () => settingsNav.click()
+// the status shows in Settings, Search and on-device AI: open it to read
+const status = async () => {
+  if (!(await page.locator('#search').count())) await settingsNav.click({ timeout: 2000 }).catch(() => undefined)
+  return page.locator('#search .search-index').textContent({ timeout: 1000 }).catch(() => '')
+}
 const waitStatus = async (re, timeout = 6 * 60_000) => {
   const end = Date.now() + timeout
   while (Date.now() < end) {
@@ -112,9 +118,9 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   mk = hexToBytes(await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address))
-  await page.setInputFiles('.dropzone input[type=file]', [NAME, BILL].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name === NAME ? TEXT : BILL_TEXT) })))
+  await page.setInputFiles('input.file-picker', [NAME, BILL].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name === NAME ? TEXT : BILL_TEXT) })))
   await page.locator('table tbody tr', { hasText: NAME }).waitFor({ timeout: 8 * 60_000 })
   await page.locator('table tbody tr', { hasText: BILL }).waitFor({ timeout: 8 * 60_000 })
   await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 3 * 60_000, polling: 500 })
@@ -134,8 +140,9 @@ try {
   // smart search on: the old entry is indexed again on this device, in the background
   const before = { txs, signs }
   await page.reload()
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
-  await page.locator('.sidebar .sec-toggle input').check()
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await openSettings()
+  await page.locator('#search input[type=checkbox]').check()
   const s1 = await waitStatus(/2 indexed on this device/)
   check('the old entries are indexed again on this device, no wallet prompt', /2 indexed on this device/.test(s1) && txs === before.txs && signs === before.signs, JSON.stringify(s1))
 
@@ -143,15 +150,16 @@ try {
   await page.locator('.sidebar .nav-item', { hasText: 'Tags' }).click()
   const topics = await page
     .waitForFunction(() => {
-      const g = [...document.querySelectorAll('.categories .cat-group')].find((x) => x.querySelector('.cat-group-title')?.textContent === 'Auto tags')
-      const names = g ? [...g.querySelectorAll('.chip:not(.chip-new) .chip-name')].map((c) => c.textContent) : []
+      // one heading per tag. The user has no tags here, so all but "No tag" are topics
+      const names = [...document.querySelectorAll('.categories .tag-group h2')].map((h) => h.textContent).filter((n) => n !== 'No tag')
       return names.length ? names : null
     }, null, { timeout: 30_000, polling: 500 })
     .then((h) => h.jsonValue())
     .catch(() => [])
   check('…and categories regroup with them before they’re saved: the invoice is in Finance now', topics.includes('Finance') && /indexed on this device/.test((await status()) ?? ''), JSON.stringify(topics))
 
-  await page.locator('.sidebar .search-index button', { hasText: 'Save' }).click()
+  await openSettings()
+  await page.locator('#search .search-index button', { hasText: 'Save' }).click()
   const s2 = await waitStatus(/^(?![\s\S]*indexed on this device)/, 5 * 60_000)
   const e = (await store().loadDrive()).folders.get('').files.find((f) => f.name === NAME).search
   check('Save stores it as v3, no wallet prompt', e?.v === 3 && txs === before.txs && signs === before.signs && !/indexed on this device/.test(s2), JSON.stringify({ v: e?.v, s2 }))
@@ -160,7 +168,7 @@ try {
   check('…and its whole text read too (w)', typeof e?.w === 'string' && e.w.length > 100)
   check('…its opening kept as the excerpt (results, an author’s name searched)', e?.t === TEXT.slice(0, 280).replace(/\s+/g, ' ').trim() || e?.t?.startsWith('Provided proper attribution'), JSON.stringify(e?.t?.slice(0, 60)))
   await page.reload()
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   await page.waitForTimeout(8000)
   check('…and it isn’t indexed again after a reload', !/to index|indexed on this device/.test((await status()) ?? ''), JSON.stringify(await status()))
 } catch (err) {

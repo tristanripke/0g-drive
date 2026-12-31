@@ -111,8 +111,8 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
+  await page.setInputFiles('input.file-picker', [
     { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Meeting notes: ship rename.') },
     { name: 'todo.txt', mimeType: 'text/plain', buffer: Buffer.from('1. test rename') },
     { name: LONG, mimeType: 'text/plain', buffer: Buffer.from('long name') },
@@ -125,10 +125,11 @@ try {
   step('3 files uploaded')
 
   // file actions are icon-only: no text, named for tooltips and screen readers, one square size
+  // (on a narrow screen one "More actions" button stands for them)
   const rowButtons = () => page.evaluate(() =>
-    [...document.querySelector('table tbody tr .row-actions').querySelectorAll('button')].map((b) => {
+    [...document.querySelector('table tbody tr .row-actions').querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).map((b) => {
       const r = b.getBoundingClientRect()
-      return { name: b.getAttribute('aria-label'), title: b.title, text: b.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height) }
+      return { name: b.getAttribute('aria-label'), title: b.dataset.tip ?? b.title, text: b.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height) }
     }))
   const iconOnly = (btns) =>
     btns.length === 5 && btns.every((b) => b.text === '' && b.name && b.title && b.w === btns[0].w && b.h === btns[0].h)
@@ -149,14 +150,14 @@ try {
     }
   }
   check('a name already in the folder (other case) is refused',
-    refused['TODO.txt'].disabled && /already a file named/.test(refused['TODO.txt'].error), JSON.stringify(refused['TODO.txt']))
+    refused['TODO.txt'].disabled && /already exists in this folder/.test(refused['TODO.txt'].error), JSON.stringify(refused['TODO.txt']))
   check('"/" and an empty name are refused',
     refused['a/b.txt'].disabled && /“\/”/.test(refused['a/b.txt'].error) && refused['   '].disabled && /empty/.test(refused['   '].error),
     JSON.stringify([refused['a/b.txt'], refused['   ']]))
 
   await input.fill('notes.md')
   const warn = await dialog.textContent()
-  check('changing the extension shows a warning', /extension changes from “\.txt” to “\.md”/.test(warn), warn.slice(0, 160))
+  check('changing the extension shows a warning', /extension from “\.txt” to “\.md”/.test(warn), warn.slice(0, 160))
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(300)
@@ -172,8 +173,11 @@ try {
   await input.fill('meeting notes.txt')
   const before = { txs, signs }
   await submit.click()
-  await page.locator('.activity li', { hasText: 'Renamed notes.txt → meeting notes.txt' }).waitFor({ timeout: 10 * 60_000 })
   await dialog.waitFor({ state: 'detached' })
+  // shown at once, stored in the background: stored once Activity (a view of its own) says so
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+  await page.locator('.activity li', { hasText: 'Renamed notes.txt to meeting notes.txt.' }).waitFor({ timeout: 10 * 60_000 })
+  await page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
   await row('meeting notes.txt').waitFor({ timeout: 2 * 60_000 })
   check('rename prompts the wallet for nothing; the list shows the new name',
     txs === before.txs && signs === before.signs && JSON.stringify(await names()) === JSON.stringify(['meeting notes.txt', LONG, 'todo.txt']),
@@ -183,21 +187,23 @@ try {
   await page.waitForTimeout(300)
   const rowFit = await page.evaluate(() => ({
     overflow: document.documentElement.scrollWidth - window.innerWidth,
-    rename: Math.max(...[...document.querySelectorAll('table button[aria-label="Rename"]')].map((b) => Math.round(b.getBoundingClientRect().right))),
+    rename: Math.max(...[...document.querySelectorAll('table .row-actions button')].map((b) => Math.round(b.getBoundingClientRect().right))),
     cells: [...document.querySelector('table tbody tr').children].map((c) => `${c.className}:${Math.round(c.getBoundingClientRect().width)}`),
     table: Math.round(document.querySelector('table').getBoundingClientRect().width),
     wide: [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 8).map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}`),
   }))
   check('phone: every row fits, long names truncated', rowFit.overflow <= 0 && rowFit.rename <= 390, JSON.stringify(rowFit))
   const phoneBtns = await rowButtons()
-  check('phone: file actions are icons only, ≥34 px', iconOnly(phoneBtns) && phoneBtns[0].w >= 34 && phoneBtns[0].h >= 34, JSON.stringify(phoneBtns))
+  check('phone: file actions are one icon-only “More actions” button, ≥34 px',
+    phoneBtns.length === 1 && phoneBtns[0].text === '' && /^More actions for /.test(phoneBtns[0].name) && phoneBtns[0].w >= 34 && phoneBtns[0].h >= 34,
+    JSON.stringify(phoneBtns))
   await page.setViewportSize({ width: 1280, height: 900 })
 
   await page.reload() // reconnects by itself
   await row('meeting notes.txt').waitFor({ timeout: 5 * 60_000 })
   check('after reload, the new name comes back from 0G Storage', JSON.stringify(await names()) === JSON.stringify(['meeting notes.txt', LONG, 'todo.txt']), JSON.stringify(await names()))
 
-  await row('meeting notes.txt').locator('.fname-btn').click()
+  await row('meeting notes.txt').locator('.fname-btn').dblclick()
   await page.locator('.preview-text').waitFor({ timeout: 5 * 60_000 })
   check('the renamed file still opens (same content, nothing re-uploaded)',
     (await page.textContent('.preview-text')).startsWith('Meeting notes'))

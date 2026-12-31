@@ -141,10 +141,10 @@ try {
   await connectExtension(page)
   // setup: an email sign-in to 0G Storage, then 3 signatures
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
   await page.setInputFiles(
-    '.dropzone input[type=file]',
+    'input.file-picker',
     Object.entries(SVGS).map(([name, s]) => ({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(s) }))
   )
   await page.waitForFunction(

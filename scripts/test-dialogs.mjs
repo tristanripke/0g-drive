@@ -94,8 +94,11 @@ await context.addInitScript(() => {
 })
 
 const ask = page.locator('.modal-backdrop .ask-modal')
-const field = ask.locator('input')
+// New folder has a box of its own
+const folderBox = page.locator('.modal-backdrop .new-folder-modal')
+const field = folderBox.locator('input')
 const shown = () => ask.count().then((n) => n > 0)
+const folderShown = () => folderBox.count().then((n) => n > 0)
 const native = []
 page.on('dialog', (d) => {
   native.push(d.message())
@@ -113,13 +116,14 @@ try {
   await page.reload()
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
 
   // New folder: the drive's own box, its field focused
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
-  await ask.waitFor({ timeout: 5000 })
-  const look = await ask.evaluate((m) => ({
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
+  await folderBox.waitFor({ timeout: 5000 })
+  const look = await folderBox.evaluate((m) => ({
     title: m.querySelector('h2')?.textContent,
     panel: getComputedStyle(m).backgroundColor,
     focused: document.activeElement === m.querySelector('input'),
@@ -130,42 +134,48 @@ try {
 
   // checks as you type; Enter with a bad name keeps the box open
   await field.fill('a/b')
-  const slash = (await ask.locator('.error-text').textContent({ timeout: 2000 }).catch(() => '')).trim()
+  const slash = (await folderBox.locator('.error-text').textContent({ timeout: 2000 }).catch(() => '')).trim()
   await field.press('Enter')
-  check('a name with “/” shows a problem and Enter doesn’t create it', slash !== '' && (await shown()), JSON.stringify(slash))
+  check('a name with “/” shows a problem and Enter doesn’t create it', slash !== '' && (await folderShown()), JSON.stringify(slash))
   await field.fill('')
   await field.press('Enter')
-  const required = (await ask.locator('.error-text').textContent({ timeout: 2000 }).catch(() => '')).trim()
-  check('an empty name: “Required.”, still open', required.includes('Required') && (await shown()), JSON.stringify(required))
+  const createOff = await folderBox.locator('button[type="submit"]').isDisabled()
+  check('an empty name: Create is off, still open', createOff && (await folderShown()), JSON.stringify({ createOff }))
 
   // Escape cancels: nothing created
   await field.fill('Never')
   await field.press('Escape')
   await page.waitForTimeout(1500)
-  check('Escape closes it and creates nothing', !(await shown()) && (await treeRow('Never').count()) === 0)
+  check('Escape closes it and creates nothing', !(await folderShown()) && (await treeRow('Never').count()) === 0)
 
   // Enter creates
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await field.fill('Recipes')
   await field.press('Enter')
   await treeRow('Recipes').waitFor({ timeout: 5 * 60_000 })
-  check('Enter with a good name creates the folder', !(await shown()))
+  check('Enter with a good name creates the folder', !(await folderShown()))
+  // the folder shows at once and is stored in the background: stored once the progress line is off
+  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 5 * 60_000, polling: 500 })
 
   // a name already used here
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await field.fill('recipes')
-  const clash = (await ask.locator('.error-text').textContent({ timeout: 2000 }).catch(() => '')).trim()
-  check('a folder name already here is refused before anything is sent', /already a folder named “Recipes”/.test(clash), JSON.stringify(clash))
-  await ask.getByRole('button', { name: 'Cancel' }).click()
+  const clash = (await folderBox.locator('.error-text').textContent({ timeout: 2000 }).catch(() => '')).trim()
+  check('a folder name already here is refused before anything is sent', /folder named “Recipes” already exists/.test(clash), JSON.stringify(clash))
+  await folderBox.getByRole('button', { name: 'Cancel' }).click()
 
   // Delete forever: red action, focus on Cancel, Enter there cancels
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('ask dialog probe\n') }])
+  await page.setInputFiles('input.file-picker', [{ name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('ask dialog probe\n') }])
   const row = page.locator('table tbody tr', { hasText: 'keep.txt' })
-  await row.getByRole('button', { name: 'Move to trash' }).waitFor({ timeout: 5 * 60_000 })
-  await row.getByRole('button', { name: 'Move to trash' }).click()
+  await row.locator('.row-more-btn .more-btn').waitFor({ timeout: 5 * 60_000 })
+  await row.locator('.row-more-btn .more-btn').click()
+  await page.locator('.menu-anchor > .action-menu').getByRole('menuitem', { name: 'Move to trash' }).click()
   await row.waitFor({ state: 'detached', timeout: 3 * 60_000 })
   await page.locator('[data-guide="trash"]').click()
   await row.waitFor({ timeout: 60_000 })
+  await row.hover()
   await row.getByRole('button', { name: 'Delete forever' }).click()
   await ask.waitFor({ timeout: 5000 })
   const del = await ask.evaluate((m) => ({
@@ -174,19 +184,21 @@ try {
     focus: document.activeElement?.textContent,
   }))
   check('“Delete forever” asks in the drive’s dialog with a red “Delete forever” button, focus on Cancel',
-    del.title === 'Delete “keep.txt” forever?' && /danger-solid/.test(del.action) && del.focus === 'Cancel', JSON.stringify(del))
+    del.title === 'Delete keep.txt forever?' && /danger-solid/.test(del.action) && del.focus === 'Cancel', JSON.stringify(del))
   await page.keyboard.press('Enter')
   await page.waitForTimeout(1500)
   check('Enter on Cancel keeps the file', !(await shown()) && (await row.count()) === 1)
+  await row.hover()
   await row.getByRole('button', { name: 'Delete forever' }).click()
   await ask.waitFor({ timeout: 5000 })
   await page.mouse.click(8, 8)
   await page.waitForTimeout(1500)
   check('a click outside cancels too', !(await shown()) && (await row.count()) === 1)
 
-  // phone: a bottom sheet with thumb-sized buttons
+  // phone: a bottom sheet with thumb-sized buttons (a narrow row keeps its actions in a menu)
   await page.setViewportSize({ width: 390, height: 844 })
-  await row.getByRole('button', { name: 'Delete forever' }).click()
+  await row.getByRole('button', { name: 'More actions for keep.txt' }).click()
+  await page.getByRole('menuitem', { name: 'Delete forever' }).click()
   await ask.waitFor({ timeout: 5000 })
   const phone = await ask.evaluate((m) => {
     const r = m.getBoundingClientRect()
@@ -201,7 +213,7 @@ try {
   check('390 px: the dialog fits the screen as a bottom sheet, ≥44 px buttons, no sideways scroll',
     phone.left >= 0 && phone.right <= 390 && phone.bottom === 844 && phone.buttons.every((h) => h >= 44) && phone.scroll <= 0, JSON.stringify(phone))
   await ask.getByRole('button', { name: 'Delete forever' }).click()
-  await page.locator('.empty', { hasText: 'Trash is empty.' }).waitFor({ timeout: 3 * 60_000 })
+  await page.locator('.empty-state', { hasText: 'Deleted files stay here for 30 days.' }).waitFor({ timeout: 3 * 60_000 })
   check('the red button deletes it', (await row.count()) === 0)
   check('no browser dialog opened at any point', native.length === 0, JSON.stringify(native))
 } catch (e) {

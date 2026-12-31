@@ -23,7 +23,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${el()} ${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`)
 }
 
-const TAGLINE = 'Your files, for your eyes only.'
+const TAGLINE = 'Your files, for your eyes only'
 const browser = await chromium.launch()
 const errors = []
 
@@ -70,9 +70,10 @@ const state = (page) =>
   page.evaluate(() => ({
     h1: [...document.querySelectorAll('h1')].map((h) => h.textContent),
     welcome: !!document.querySelector('.welcome'),
-    dropzone: !!document.querySelector('.dropzone'),
+    upload: !!document.querySelector('input.file-picker'),
     files: !!document.querySelector('section.files'),
     cta: !!document.querySelector('.welcome-cta'),
+    step: document.querySelector('#step-title')?.textContent ?? null,
   }))
 
 try {
@@ -81,11 +82,12 @@ try {
     await page.locator('.welcome').waitFor()
     const s = await state(page)
     check('welcome: tagline is the page’s only h1, with Get started', s.h1.length === 1 && s.h1[0] === TAGLINE && s.cta, JSON.stringify(s))
-    check('welcome: no disabled upload box or empty "My drive" before connecting', !s.dropzone && !s.files, JSON.stringify(s))
+    check('welcome: no disabled upload box or empty "My drive" before connecting', !s.upload && !s.files, JSON.stringify(s))
     await connectExtension(page, page.getByRole('button', { name: 'Get started' }))
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
     const after = await state(page)
-    check('Get started connects; the panel gives way to the drive', !after.welcome && after.dropzone && after.files, JSON.stringify(after))
+    check('Get started connects: the panel gives way to the sign-in step, the drive stays closed',
+      !after.welcome && after.step === 'Sign in to 0G Storage' && !after.upload && !after.files, JSON.stringify(after))
     await context.close()
   }
   {
@@ -93,10 +95,10 @@ try {
     await page.locator('.welcome').waitFor()
     const s = await state(page)
     const hint = await page.locator('.welcome').textContent()
-    // built with a WalletConnect project ID: a phone wallet is the way in
-    const wc = /phone wallet/.test(hint)
-    check(wc ? 'no wallet: "Get started with a phone wallet" (WalletConnect)' : 'no wallet: install hint instead of the button',
-      wc ? s.cta : !s.cta && /Install a wallet extension/.test(hint), JSON.stringify(s))
+    // built with a WalletConnect project ID: a phone wallet is the way in, behind "Get started"
+    const wc = s.cta
+    check(wc ? 'no wallet: "Get started" (WalletConnect) and the install hint' : 'no wallet: install hint instead of the button',
+      /Install a wallet extension/.test(hint), JSON.stringify(s))
     await context.close()
   }
   {

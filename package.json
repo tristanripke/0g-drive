@@ -12,6 +12,7 @@
   ],
   "scripts": {
     "build": "npm run build -w @0gdrive/core && npm run build -w web && npm run build -w assistant",
+    "lint": "biome lint",
     "dev": "npm run build -w @0gdrive/core && (npm run dev -w assistant & npm run dev -w web)",
     "net-check": "node scripts/net-check.mjs",
     "smoke": "node scripts/smoke-upload.mjs",
@@ -30,7 +31,6 @@
     "test:wallets": "npm run build -w core && node scripts/test-wallet-picker.mjs",
     "test:svg": "npm run build -w core && node scripts/test-svg-thumbs.mjs",
     "test:pdf-thumbs": "npm run build -w core && node scripts/test-pdf-thumbs.mjs",
-    "test:foldable-sections": "npm run build -w core && node scripts/test-foldable-sections.mjs",
     "test:account-funds": "npm run build -w core && node scripts/test-account-funds.mjs",
     "test:dialog-backdrop": "npm run build -w core && node scripts/test-dialog-backdrop.mjs",
     "test:dialogs": "npm run build -w core && node scripts/test-dialogs.mjs",
@@ -68,13 +68,16 @@
     "test:reindex": "npm run build -w core && node scripts/test-reindex.mjs",
     "calibrate:whole-file": "node scripts/calibrate-whole-file.mjs",
     "test:categories-ui": "npm run build -w core && node scripts/test-categories-ui.mjs",
-    "test:i18n": "node scripts/check-i18n.mjs"
+    "test:i18n": "node scripts/check-i18n.mjs",
+    "test:unit": "node --import ./scripts/unit/ts-loader.mjs --test scripts/unit/invariants.test.mjs",
+    "test:layout-offline": "node scripts/test-layout-offline.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
     "@0glabs/0g-storage-v2-ts-sdk": "0.4.0",
+    "@biomejs/biome": "2.6.12",
     "@walletconnect/sign-client": "2.26.0",
     "playwright": "1.64.1"
   }

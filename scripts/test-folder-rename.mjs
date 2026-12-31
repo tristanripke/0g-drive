@@ -113,21 +113,24 @@ let promptAnswer = ''
 answerAsks(page, (q) => (q.prompt && q.title === 'New folder' ? promptAnswer : true))
 const newFolder = async (name) => {
   promptAnswer = name
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await treeRow(name).waitFor({ timeout: 5 * 60_000 })
+  // a new folder shows at once and is stored in the background: stored once the progress line is off
+  await page.waitForFunction(() => !document.querySelector('.progress-line.on'), null, { timeout: 5 * 60_000, polling: 500 })
 }
 
 try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
   await newFolder('Docs')
   await newFolder('Work')
   await treeLabel('Work').click()
   await newFolder('2025')
   await treeLabel('2025').click()
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.setInputFiles('input.file-picker', [
     { name: 'report.txt', mimeType: 'text/plain', buffer: Buffer.from('Annual report: folders renamed.') },
   ])
   await page.locator('table .fname-btn', { hasText: 'report.txt' }).waitFor({ timeout: 8 * 60_000 })
@@ -136,7 +139,7 @@ try {
   // Work leads straight into 2025, so they share a row; open Work for its actions to act on it
   await treeLabel('Work').click()
   await treeRow('Work').hover() // a row's buttons show while you point at it
-  await treeRow('Work').getByRole('button', { name: 'Rename folder' }).click()
+  await treeRow('Work').getByRole('button', { name: 'Rename Work', exact: true }).click()
   await input.waitFor()
   const sel = await input.evaluate((i) => [i.selectionStart, i.selectionEnd, i.value])
   check('dialog opens with the whole name selected', sel[0] === 0 && sel[1] === 4 && sel[2] === 'Work', JSON.stringify(sel))
@@ -150,7 +153,7 @@ try {
     }
   }
   check('a sibling folder’s name (other case) is refused',
-    refused.docs.disabled && /already a folder named “Docs”/.test(refused.docs.error), JSON.stringify(refused.docs))
+    refused.docs.disabled && /folder named “Docs” already exists/.test(refused.docs.error), JSON.stringify(refused.docs))
   check('"/" and the reserved trash name are refused',
     refused['a/b'].disabled && /“\/”/.test(refused['a/b'].error) && refused.__trash__.disabled && /reserved/.test(refused.__trash__.error),
     JSON.stringify([refused['a/b'], refused.__trash__]))
@@ -169,10 +172,13 @@ try {
   await input.fill('Projects')
   const before = { txs, signs }
   await submit.click()
-  await page.locator('.activity li', { hasText: 'Renamed folder Work → Projects' }).waitFor({ timeout: 10 * 60_000 })
-  await dialog.waitFor({ state: 'detached' })
+  // the dialog stays open until the rename is stored
+  await dialog.waitFor({ state: 'detached', timeout: 10 * 60_000 })
   await treeRow('Projects').waitFor({ timeout: 2 * 60_000 })
   const openAfter = await crumbs()
+  // Activity is a view of its own
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+  await page.locator('.activity li', { hasText: 'Folder Work renamed to Projects.' }).waitFor({ timeout: 2 * 60_000 })
   await treeLabel('2025').click()
   await page.locator('table .fname-btn', { hasText: 'report.txt' }).waitFor({ timeout: 2 * 60_000 })
   const after = { txs: txs - before.txs, signs: signs - before.signs, tree: await treeNames(), open: openAfter, crumbs: await crumbs() }
@@ -182,7 +188,7 @@ try {
 
   // phone: the drawer's tree rows fit, with touch-sized buttons
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'Folders and settings' }).click()
+  await page.locator('.nav-toggle').click()
   await page.waitForTimeout(400)
   await page.locator('.sidebar .tree-row').last().hover() // a row's buttons show while you point at it
   const drawer = await page.evaluate(() => {
@@ -195,14 +201,14 @@ try {
   })
   check('phone: tree rows and their buttons fit the drawer',
     drawer.overflow <= 0 && drawer.acts.some((a) => a.w > 0) && drawer.acts.every((a) => a.right <= drawer.side && a.right <= 390), JSON.stringify(drawer))
-  await page.getByRole('button', { name: 'Folders and settings' }).click({ force: true }).catch(() => {})
+  await page.keyboard.press('Escape') // closes the drawer
   await page.setViewportSize({ width: 1280, height: 900 })
 
   await page.reload() // reconnects by itself
   await treeRow('Projects').waitFor({ timeout: 5 * 60_000 })
   await treeLabel('Projects').click()
   await treeLabel('2025').click()
-  await page.locator('table .fname-btn', { hasText: 'report.txt' }).click({ timeout: 5 * 60_000 })
+  await page.locator('table .fname-btn', { hasText: 'report.txt' }).dblclick({ timeout: 5 * 60_000 })
   await page.locator('.preview-text').waitFor({ timeout: 5 * 60_000 })
   check('after reload: Projects/2025 holds the file, and it opens',
     !(await treeNames()).includes('Work') && (await page.textContent('.preview-text')).startsWith('Annual report'),

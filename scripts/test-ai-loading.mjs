@@ -80,7 +80,7 @@ async function openDrive(contextOpts) {
   await connectExtension(s.page)
   // setup: an email sign-in to 0G Storage, then 3 signatures
   await createDrive(s.page)
-  await s.page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await s.page.getByRole('button', { name: 'New', exact: true }).or(s.page.getByRole('button', { name: 'New folder', exact: true })).waitFor({ timeout: 5 * 60_000 })
   driveKeys.push(await s.page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address))
   return s
 }
@@ -171,8 +171,9 @@ async function settle(s) {
   return peak
 }
 
-const aiToggle = (page) => page.locator('[data-guide="on-device-ai"] input[type=checkbox]')
-const aiNote = (page) => page.locator('[data-guide="on-device-ai"] .sec-item.muted').textContent()
+// Settings, Search and on-device AI
+const aiToggle = (page) => page.locator('#search input[type=checkbox]')
+const aiNote = (page) => page.locator('#search .row-toggle > dd.muted').first().textContent()
 
 try {
   // ── phone: off at first, and turning it on asks
@@ -185,9 +186,10 @@ try {
   step('phone: drive open')
   await phone.page.waitForTimeout(15_000)
   await phone.page.locator('.nav-toggle').click()
+  await phone.page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true }).click()
   const before = { checked: await aiToggle(phone.page).isChecked(), note: await aiNote(phone.page), downloads: phone.models.length }
   check('phone: smart search starts off, says why, and nothing downloads',
-    !before.checked && /Off on phones at first: the models need about 600 MB/.test(before.note) && before.downloads === 0,
+    !before.checked && /Off by default on phones because the models need about 600 MB/.test(before.note) && before.downloads === 0,
     JSON.stringify(before))
   // the drive's own confirm box (AskDialog): answer No
   const asks = answerAsks(phone.page, () => false)
@@ -227,7 +229,7 @@ try {
   const clipBefore = clipOnnx(desk.models)
   const seenBefore = desk.models.length
   const t1 = Date.now()
-  await desk.page.setInputFiles('.dropzone input[type=file]', [{ name: 'sun.png', mimeType: 'image/png', buffer: png }])
+  await desk.page.setInputFiles('input.file-picker', [{ name: 'sun.png', mimeType: 'image/png', buffer: png }])
   await desk.page.locator('table .fname-btn', { hasText: 'sun.png' }).waitFor({ timeout: 8 * 60_000 })
   await desk.page.waitForTimeout(2000)
   const unindexed = await desk.page.getByRole('button', { name: /^Index 1 older file/ }).count()
@@ -253,8 +255,11 @@ try {
     const downloaded = clipFiles(s2.models)
     const requests = clipOnnx(s2.models)
     const t2 = Date.now()
-    await s2.page.getByLabel('Search your drive').fill('sun')
-    await s2.page.locator('.results .result', { hasText: 'sun.png' }).first().waitFor({ timeout: 3 * 60_000 })
+    // on a phone the search box opens from the header's search button
+    const openSearch = s2.page.getByRole('button', { name: 'Search your drive' })
+    if (await openSearch.isVisible()) await openSearch.click()
+    await s2.page.getByRole('searchbox', { name: 'Search your drive' }).fill('sun')
+    await s2.page.locator('table tr.result', { hasText: 'sun.png' }).first().waitFor({ timeout: 3 * 60_000 })
     const searchMs = Date.now() - t2
     check(`${label}, reopened: photo files download at open; the first photo search loads from the cache`,
       downloaded === 3 && clipOnnx(s2.models) === requests && s2.errors.length === 0,

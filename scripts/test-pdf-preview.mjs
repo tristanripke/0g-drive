@@ -135,7 +135,7 @@ try {
   await createDrive(page)
   await page.getByRole('button', { name: /New folder/ }).first().waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.setInputFiles('input.file-picker', [
     { name: 'report.pdf', mimeType: 'application/pdf', buffer: report },
     { name: 'broken.pdf', mimeType: 'application/pdf', buffer: broken },
   ])
@@ -179,7 +179,7 @@ try {
   await page.getByRole('button', { name: 'Close preview' }).click()
 
   await row('broken.pdf').click()
-  const note = page.locator('.preview-note', { hasText: 'Couldn’t show this PDF here' })
+  const note = page.locator('.preview-note', { hasText: 'Could not preview this PDF' })
   await note.waitFor({ timeout: 5 * 60_000 }).catch(() => {})
   check('a broken PDF says so, with Download', (await note.count()) === 1 && (await page.locator('.preview-modal').getByRole('button', { name: 'Download' }).isEnabled()))
   await page.getByRole('button', { name: 'Close preview' }).click()
@@ -191,10 +191,10 @@ try {
   const desk = await openPage({ viewport: { width: 1280, height: 900 }, storageState: saved }, wallet)
   await desk.page.goto(base)
   const file = desk.page.locator('.fname-btn', { hasText: 'report.pdf' }).first()
-  const connect = desk.page.getByRole('button', { name: 'Connect wallet' })
+  const connect = desk.page.getByRole('button', { name: 'Get started' })
   await Promise.race([file.waitFor({ timeout: 2 * 60_000 }), connect.waitFor({ timeout: 2 * 60_000 })])
   if (await connect.isVisible()) await connectExtension(desk.page)
-  await file.click({ timeout: 2 * 60_000 }).catch(async () => {
+  await file.dblclick({ timeout: 2 * 60_000 }).catch(async () => {
     const buttons = await desk.page.evaluate(() => [...document.querySelectorAll('button')].map((b) => b.textContent.trim()).filter(Boolean).slice(0, 15))
     throw new Error(`no report.pdf row; buttons: ${buttons.join(' | ')}`)
   })

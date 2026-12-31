@@ -95,29 +95,30 @@ try {
   await d1.page.goto(base)
   await connectExtension(d1.page)
   await createDrive(d1.page)
-  await d1.page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await d1.page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await d1.page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
-  await d1.page.setInputFiles('.dropzone input[type=file]', [{ name: 'harbor.txt', mimeType: 'text/plain', buffer: Buffer.from('boats at dawn\n') }])
+  await d1.page.setInputFiles('input.file-picker', [{ name: 'harbor.txt', mimeType: 'text/plain', buffer: Buffer.from('boats at dawn\n') }])
   await row(d1.page, 'harbor.txt').waitFor({ timeout: 5 * 60_000 })
-  await d1.page.locator('.queue-item', { hasText: 'in your drive' }).waitFor({ timeout: 5 * 60_000 })
+  await d1.page.locator('.queue-item', { hasText: 'harbor.txt' }).locator('.q-state.s-done').waitFor({ timeout: 5 * 60_000 })
   step('drive made on device 1, with harbor.txt')
 
   // ── share: a grant in the link, a day by default; 390 px fits ──
   await d1.page.setViewportSize({ width: 390, height: 844 })
-  await row(d1.page, 'harbor.txt').getByRole('button', { name: 'Share' }).click()
-  const select = d1.page.locator('.share-days select')
+  await row(d1.page, 'harbor.txt').getByRole('button', { name: 'More actions for harbor.txt' }).click()
+  await d1.page.getByRole('menuitem', { name: 'Share' }).click()
+  const select = d1.page.locator('.share-days .segmented')
   await select.waitFor({ timeout: 10_000 })
   const fit = await d1.page.evaluate(() => {
     const m = document.querySelector('.modal').getBoundingClientRect()
-    const s = document.querySelector('.share-days select').getBoundingClientRect()
+    const s = document.querySelector('.share-days .segmented').getBoundingClientRect()
     return { inside: m.left >= -0.5 && m.right <= 390.5 && s.right <= m.right + 0.5, scroll: document.documentElement.scrollWidth - window.innerWidth }
   })
-  check('390 px: the share dialog and its "Link works for" choice fit', fit.inside && fit.scroll <= 0, JSON.stringify(fit))
-  check('a share link works for 1 day unless chosen', (await select.inputValue()) === '1')
-  await select.selectOption('7')
+  check('390 px: the share dialog and its "Expires" choice fit', fit.inside && fit.scroll <= 0, JSON.stringify(fit))
+  check('a share link works for 1 day unless chosen', (await select.getByRole('radio', { name: '1 day', exact: true }).getAttribute('aria-checked')) === 'true')
+  await select.getByRole('radio', { name: '7 days', exact: true }).click()
   await d1.page.getByRole('button', { name: 'Create link' }).click()
   const link = await d1.page.locator('.share-link-box input').inputValue({ timeout: 30_000 })
-  await d1.page.getByRole('button', { name: 'Close' }).click()
+  await d1.page.getByRole('button', { name: 'Done', exact: true }).click()
   const payload = parseShareLink(new URL(link).hash)?.payload
   check('7 days chosen: the link carries a read grant ending in 7 days', payload?.g?.length === 152 && Math.abs(payload.x - Date.now() - 7 * 86_400_000) < 600_000,
     payload?.x ? new Date(payload.x).toISOString() : 'no expiry')
@@ -136,7 +137,7 @@ try {
   await old.page.goto(oldLink.toString())
   await old.page.getByRole('button', { name: 'Download file' }).click()
   const said = await old.page.locator('.error-text').textContent({ timeout: 30_000 })
-  check('a link made before 0G’s private reads says to ask for a new one', /made before 0G Storage made files private/.test(said ?? ''), said)
+  check('a link made before 0G’s private reads says to ask for a new one', /uses an older sharing format/.test(said ?? ''), said)
   await old.context.close()
 
   // ── device 2: a key left from an earlier setup, registered, with no drive of its own ──
@@ -149,7 +150,7 @@ try {
   })
   await d2.page.goto(base)
   await connectExtension(d2.page)
-  const restore = d2.page.getByRole('button', { name: 'Restore my drive' })
+  const restore = d2.page.getByRole('button', { name: 'Open my drive' })
   const finish = d2.page.getByRole('button', { name: 'Finish setup' })
   await restore.or(finish).first().waitFor({ timeout: 3 * 60_000 })
   const note = await d2.page.getByText('belongs to a different drive').count()

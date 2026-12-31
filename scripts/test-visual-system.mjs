@@ -12,11 +12,11 @@
 // scroll.
 //
 //   node scripts/test-visual-system.mjs [http://localhost:5173]
-import { chromium } from 'playwright'
+import { launchBrowser } from './lib/offline-harness.mjs'
+import { CORNER_RADII, auditWebStyles, badCorners } from './lib/visual-system.mjs'
 import { answerAsks } from './lib/ask.mjs'
 import { connectExtension } from './lib/connect.mjs'
 import { ethers } from 'ethers'
-import { readFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getNetworkConfig, RelayerClient, V2_TESTNET, deriveStorageKey, hexToBytes } from '../core/dist/index.js'
@@ -39,7 +39,7 @@ const check = (name, ok, detail = '') => {
 const wallet = ethers.Wallet.createRandom().connect(provider)
 step(`fresh wallet ${wallet.address}`)
 
-const browser = await chromium.launch()
+const browser = await launchBrowser()
 
 /** Stop paying for the test drive: delete every file of its storage account. */
 async function deleteDriveFiles(masterKeyHex) {
@@ -101,24 +101,9 @@ await context.addInitScript(() => {
   }
 })
 
-// ── style.css: only the system's values
+// ── tokens.css + style.css: only the system's values
 {
-  const css = readFileSync(resolve(root, 'web/src/style.css'), 'utf8')
-  const body = css.slice(css.indexOf('\n}\n') + 3) // after the :root tokens
-  // a component value (--btn-fs) is followed to the system's own value (--fs-md, 600, 0 16px)
-  const named = Object.fromEntries([...css.slice(0, css.indexOf('\n}\n')).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]))
-  const follow = (v) => {
-    for (let m; (m = /^var\((--[\w-]+)\)$/.exec(v)) && !/^--(fs|r)-/.test(m[1]) && named[m[1]]; ) v = named[m[1]]
-    return v
-  }
-  const values = (prop) => [...body.matchAll(new RegExp(`(?:^|[\\s;{])${prop}:\\s*([^;]+);`, 'g'))].map((m) => follow(m[1].trim()))
-  const badSize = values('font-size').filter((v) => !/^var\(--fs-(xs|sm|md|lg|xl|2xl)\)$/.test(v) && !/^clamp\(var\(--fs-\w+\), [\d.]+vw, var\(--fs-\w+\)\)$/.test(v) && v !== 'inherit' && !/^\d+(\.\d+)?em$/.test(v))
-  const badWeight = values('font-weight').filter((v) => !['400', '500', '600', 'inherit', 'normal'].includes(v))
-  const badRadius = values('border-radius').filter((v) => !v.split(/\s+/).every((x) => /^var\(--r-(sm|md|lg|pill)\)$/.test(x) || ['0', '50%', 'inherit'].includes(x)))
-  const spacing = ['padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'padding-inline', 'padding-block', 'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'margin-inline', 'margin-block', 'gap', 'row-gap', 'column-gap']
-    .flatMap(values)
-    .flatMap((v) => [...v.matchAll(/(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1])))
-  const offGrid = [...new Set(spacing.filter((n) => n > 2 && n % 4 !== 0))]
+  const { badSize, badWeight, badRadius, offGrid } = auditWebStyles(root)
   check('style.css: font sizes only from the 6-step scale', badSize.length === 0, JSON.stringify(badSize))
   check('style.css: weights only 400, 500, 600', badWeight.length === 0, JSON.stringify(badWeight))
   check('style.css: corners only 8, 16, 24 px or pill', badRadius.length === 0, JSON.stringify(badRadius))
@@ -126,13 +111,12 @@ await context.addInitScript(() => {
 }
 
 const SIZES = [12, 13, 14, 16, 20, 28]
-const RADII = [0, 8, 16, 24]
 /** What's on screen now that isn't from the system: sizes, weights, corners, glyphs; and the buttons' heights. */
-const audit = () =>
-  page.evaluate(({ SIZES, RADII }) => {
+const audit = async () => ({
+  ...(await page.evaluate(({ SIZES }) => {
     const seen = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'
     const name = (el) => `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : ''}`
-    const out = { size: {}, weight: {}, radius: {}, btn: {}, contrast: [] }
+    const out = { size: {}, weight: {}, btn: {}, contrast: [] }
     const rgba = (c) => {
       const m = /rgba?\(([^)]+)\)/.exec(c)
       if (!m) return null
@@ -173,12 +157,6 @@ const audit = () =>
           if (ratio < (large ? 3 : 4.5) && out.contrast.length < 6) out.contrast.push(`${name(el)} “${el.textContent.trim().slice(0, 24)}” ${ratio.toFixed(2)}`)
         }
       }
-      for (const c of ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius']) {
-        const v = cs[c]
-        if (v.endsWith('%')) continue
-        const r = Number.parseFloat(v)
-        if (!RADII.includes(r) && r < 999) add('radius', v, el)
-      }
       if (el.matches('.btn')) {
         const h = Math.round(el.getBoundingClientRect().height)
         add('btn', h, el)
@@ -186,7 +164,9 @@ const audit = () =>
     }
     const glyphs = (document.body.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{27F0}-\u{27FF}\u{25B0}-\u{25FF}]/gu) ?? []).filter((g) => g !== '✓' && g !== '·')
     return { ...out, glyphs: [...new Set(glyphs)], scroll: document.documentElement.scrollWidth - window.innerWidth }
-  }, { SIZES, RADII })
+  }, { SIZES })),
+  radius: await page.evaluate(badCorners, CORNER_RADII),
+})
 const clean = (a) => Object.keys(a.size).length === 0 && Object.keys(a.weight).length === 0 && Object.keys(a.radius).length === 0 && a.glyphs.length === 0 && a.contrast.length === 0
 const brief = (a) => JSON.stringify({ size: a.size, weight: a.weight, radius: a.radius, glyphs: a.glyphs, contrast: a.contrast })
 /** The header: the 0G mark's size and shape, and whether anything in it overlaps or spills. */
@@ -195,7 +175,7 @@ const header = () =>
     const box = (el) => el && el.getBoundingClientRect()
     const logo = box(document.querySelector('.logo-mark'))
     const brand = [...document.querySelectorAll('.brand > *')].map(box).filter((r) => r.width > 0)
-    const right = [...document.querySelectorAll('.header-right > *')].map(box).filter((r) => r.width > 0)
+    const right = [...document.querySelectorAll('.status-pills > *')].map(box).filter((r) => r.width > 0)
     const brandEnd = Math.max(...brand.map((r) => r.right))
     const rightStart = Math.min(...right.map((r) => r.left))
     return { logoH: Math.round(logo.height), ratio: +(logo.width / logo.height).toFixed(2), gap: Math.round(rightStart - brandEnd), scroll: document.documentElement.scrollWidth - innerWidth }
@@ -219,12 +199,11 @@ try {
   check('welcome page: only the system’s sizes, weights and corners, readable contrast; no emoji', clean(welcome), brief(welcome))
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
 
   const font = await page.evaluate(async () => {
     await document.fonts.ready
-    // Albert Sans comes as one file per script (Latin, Latin Extended): the Latin one is used here
     const faces = [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'Albert Sans Variable')
     return { family: getComputedStyle(document.body).fontFamily, loaded: faces.some((f) => f.status === 'loaded') }
   })
@@ -232,20 +211,23 @@ try {
 
   const NAMES = ['notes.txt', 'plan.md', 'photo.png']
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.setInputFiles('input.file-picker', [
     { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes\n') },
     { name: 'plan.md', mimeType: 'text/markdown', buffer: Buffer.from('# Plan\n') },
     { name: 'photo.png', mimeType: 'image/png', buffer: png },
   ])
   await page.waitForFunction((n) => n.every((x) => [...document.querySelectorAll('table .fname-btn')].some((b) => b.textContent.includes(x))), NAMES, { timeout: 8 * 60_000, polling: 1000 })
-  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New folder', exact: true }).click()
   await page.locator('.sidebar .tree-name', { hasText: /^Docs$/ }).waitFor({ timeout: 3 * 60_000 })
   await settled()
 
-  // list view, with the upload queue, a selection and a toast
   await row('notes.txt').locator('input[type=checkbox]').check()
-  await page.getByRole('button', { name: 'Sync' }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click()
+  await page.getByRole('button', { name: 'Check now' }).click()
   await page.locator('.toast').waitFor({ timeout: 60_000 })
+  await page.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
+  await row('notes.txt').locator('input[type=checkbox]').check()
   const list = await audit()
   check('drive, list view (queue, selection bar, toast): only the system’s sizes, weights and corners, readable contrast; no emoji', clean(list), brief(list))
   const heights = Object.keys(list.btn).map(Number)
@@ -273,6 +255,7 @@ try {
   check('header: the 0G mark is 28 px tall and keeps its shape', desk.logoH === 28 && Math.abs(desk.ratio - LOGO_RATIO) < 0.05 && desk.gap > 0, JSON.stringify(desk))
 
   // a dialog
+  await row('plan.md').hover()
   await row('plan.md').getByRole('button', { name: 'Rename' }).click()
   await page.locator('.rename-modal').waitFor()
   await page.locator('.rename-modal input').fill('a/b')
@@ -288,7 +271,8 @@ try {
   await page.getByRole('button', { name: 'List view' }).click()
 
   // trash
-  await row('notes.txt').getByRole('button', { name: 'Move to trash' }).click()
+  await row('notes.txt').locator('.row-more-btn .more-btn').click()
+  await page.locator('.menu-anchor > .action-menu').getByRole('menuitem', { name: 'Move to trash' }).click()
   await settled()
   await page.locator('[data-guide="trash"]').click()
   await page.waitForFunction(() => document.querySelectorAll('table tbody tr').length === 1, null, { timeout: 60_000 })
@@ -307,20 +291,19 @@ try {
   await page.waitForTimeout(600) // colors ease over 0.12 s
   const dark = await audit()
   check('dark theme, drive: only the system’s sizes, weights and corners, readable contrast; no emoji', clean(dark), brief(dark))
-  await page.getByRole('button', { name: 'Switch to light theme' }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('radio', { name: 'Light' }).click()
   const picked = await themeNow()
   await page.reload()
   await page.locator('table tbody tr').first().waitFor({ timeout: 3 * 60_000 })
   const kept = await themeNow()
-  check('the header switch picks light over the dark system, and a reload keeps it', picked.theme === 'light' && kept.theme === 'light' && kept.bg === 'rgb(244, 245, 248)', JSON.stringify({ picked, kept }))
-  check('switch is named for what it does', (await page.getByRole('button', { name: 'Switch to dark theme' }).count()) === 1)
+  check('Settings Appearance picks light over the dark system, and a reload keeps it', picked.theme === 'light' && kept.theme === 'light' && kept.bg === 'rgb(244, 245, 248)', JSON.stringify({ picked, kept }))
 
-  // 390 px
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(400)
   const phone = await audit()
   check('390 px: only the system’s sizes, weights and corners, readable contrast; no emoji; no sideways scroll', clean(phone) && phone.scroll <= 0, `${brief(phone)} scroll ${phone.scroll}`)
-  await page.getByRole('button', { name: 'Folders and settings' }).click()
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click()
   await page.waitForTimeout(400)
   const phoneSpill = await spill()
   check('sidebar drawer: nothing sticks out of it (390 px)', phoneSpill.length === 0, JSON.stringify(phoneSpill))
@@ -330,18 +313,14 @@ try {
   await page.setViewportSize({ width: 360, height: 780 })
   await page.waitForTimeout(300)
   const p360 = await header()
-  check('phone header (menu button, 0G mark, wallet): the mark is 24 px tall, keeps its shape, nothing overlaps at 390 and 360 px',
+  check('phone header (menu button, 0G mark, pills): the mark is 24 px tall, keeps its shape, nothing overlaps at 390 and 360 px',
     [p390, p360].every((h) => h.logoH === 24 && Math.abs(h.ratio - LOGO_RATIO) < 0.05 && h.gap >= 8 && h.scroll <= 0), JSON.stringify({ p390, p360 }))
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'Wallet menu' }).click()
-  const inMenu = await page.evaluate(() => ({
-    balance: document.querySelector('.wallet-menu-balance')?.textContent ?? '',
-    headerSwitch: document.querySelector('.header-right .theme-switch')?.getBoundingClientRect().width ?? 0,
-  }))
-  await page.getByRole('menuitem', { name: 'Dark theme' }).click()
-  const fromMenu = await themeNow()
-  check('phone: the wallet balance and the theme switch are in the wallet menu, and the switch works',
-    /^Wallet balance: [\d.]+ 0G$/.test(inMenu.balance) && inMenu.headerSwitch === 0 && fromMenu.theme === 'dark', JSON.stringify({ ...inMenu, fromMenu }))
+  await page.getByRole('button', { name: 'Navigation', exact: true }).click()
+  await page.locator('.sidebar').getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('radio', { name: 'Dark' }).click()
+  const fromSettings = await themeNow()
+  check('phone: Settings switches back to dark theme', fromSettings.theme === 'dark', JSON.stringify(fromSettings))
 } catch (e) {
   check('run completed', false, e.message.split('\n').slice(0, 6).join(' | '))
 } finally {

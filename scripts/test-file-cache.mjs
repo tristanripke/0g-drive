@@ -149,8 +149,10 @@ const segs = () => net.filter((r) => fileHash && r.hash === fileHash).length
 /** Downloads of the file since the last reload (its thumbnail too), then the preview. */
 async function openPreview(label) {
   const t = Date.now()
-  await page.locator('table .fname-btn', { hasText: 'scan.png' }).click()
+  await page.locator('table .fname-btn', { hasText: 'scan.png' }).dblclick()
   await page.waitForFunction(() => document.querySelector('.preview-media')?.naturalWidth > 0, null, { timeout: 5 * 60_000 })
+  // the record's data hash, as the preview shows it (title of its root hash)
+  fileHash ||= /[0-9a-f]{64}/i.exec(await page.locator('.preview-modal .preview-meta').getAttribute('title'))[0].toLowerCase()
   const w = await page.$eval('.preview-media', (i) => i.naturalWidth)
   const r = { ms: Date.now() - t, segs: segs(), w }
   step(`${label}: preview ${w}px wide in ${r.ms}ms, ${r.segs} downloads of the file`)
@@ -168,7 +170,7 @@ try {
   await page.evaluate(() => localStorage.setItem('0gdrive:layout', 'list'))
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 120_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 120_000 })
   const b64 = await page.evaluate(async () => {
     const c = document.createElement('canvas'); c.width = 1200; c.height = 900
     const x = c.getContext('2d'); const d = x.createImageData(1200, 900)
@@ -179,7 +181,7 @@ try {
     return btoa(s)
   })
   const png = Buffer.from(b64, 'base64')
-  await page.setInputFiles('.dropzone input[type=file]', [{ name: 'scan.png', mimeType: 'image/png', buffer: png }])
+  await page.setInputFiles('input.file-picker', [{ name: 'scan.png', mimeType: 'image/png', buffer: png }])
   // up to 10 minutes, saying every minute where the upload is; a failed upload stops at once
   const listed = page.locator('table .fname-btn', { hasText: 'scan.png' })
   const failedItem = page.locator('.queue-item.q-error')
@@ -194,9 +196,7 @@ try {
     step(`still uploading after ${minute} min: ${queue.join(' | ') || '(queue empty)'}; last relayer call: ${relayerCalls.at(-1) ?? 'none'}`)
     if (minute === 10) throw new Error('scan.png not in the folder after 10 minutes')
   }
-  // the record's data hash, as the list shows it (title of the hash cell)
-  fileHash = (await page.locator('table tr', { has: page.locator('.fname-btn', { hasText: 'scan.png' }) }).locator('span[title^="0x"]').first().getAttribute('title')).replace(/^0x/, '').toLowerCase()
-  step(`uploaded scan.png (${(png.length / 1e6).toFixed(1)} MB), data hash ${fileHash.slice(0, 10)}…`)
+  step(`uploaded scan.png (${(png.length / 1e6).toFixed(1)} MB)`)
   await reopen()
   const first = await openPreview('after reload 1')
   await reopen()
@@ -218,6 +218,7 @@ try {
   if (!ok) process.exitCode = 1
 } catch (e) {
   console.log('ERROR', e.message)
+  await page.locator('.sidebar').getByRole('button', { name: 'Activity' }).click({ timeout: 5000 }).catch(() => undefined)
   const { queue, activity } = await uploadState()
   console.log(`queue:\n  ${queue.join('\n  ') || '(empty)'}`)
   console.log(`activity:\n  ${activity.join('\n  ') || '(empty)'}`)

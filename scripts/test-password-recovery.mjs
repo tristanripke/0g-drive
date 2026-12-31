@@ -157,8 +157,7 @@ async function confirmDeleteEverything(page) {
   await dialog.waitFor({ timeout: 2 * 60_000 })
   const message = await dialog.locator('.ask-message').textContent()
   await dialog.getByRole('textbox', { name: 'Type DELETE to confirm' }).fill('delete')
-  await dialog.getByRole('button', { name: 'Delete everything' }).click()
-  const refused = (await dialog.count()) === 1 && /in capitals/.test(await dialog.textContent())
+  const refused = (await dialog.getByRole('button', { name: 'Delete everything' }).isDisabled()) && /in capitals/.test(await dialog.textContent())
   await dialog.getByRole('textbox', { name: 'Type DELETE to confirm' }).fill('DELETE')
   await dialog.getByRole('button', { name: 'Delete everything' }).click()
   return { message, refused, count: Number(/All (\d+) files/.exec(message ?? '')?.[1] ?? -1) }
@@ -175,44 +174,48 @@ try {
   await page.goto(base)
   await connectExtension(page)
   await createDrive(page)
-  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+  await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
   masterKeyHex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
-  await page.setInputFiles('.dropzone input[type=file]', [
+  await page.setInputFiles('input.file-picker', [
     { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from(CONTENT) },
     { name: 'cat.jpg', mimeType: 'image/jpeg', buffer: CAT },
   ])
   await page.locator('table .fname-btn', { hasText: 'notes.txt' }).waitFor({ timeout: 8 * 60_000 })
   check('owner\'s browser saves thumbnails (control)', (await gridThumbsSaved(page)) > 0)
-  await page.locator('.sec-row[data-row=recovery] .sec-ok').waitFor({ timeout: 60_000 })
+  const settings = page.locator('.sidebar').getByRole('button', { name: 'Settings' })
+  await settings.click()
+  await page.locator('#security [data-row=recovery] .sec-ok').waitFor({ timeout: 60_000 })
   step('drive created (recovery on), file uploaded')
 
   // ── set the password ──
+  const pwNew = page.getByLabel('New password')
+  const pwAgain = page.getByLabel('Confirm password')
   await page.getByRole('button', { name: 'Set recovery password' }).click()
-  await page.fill('input[placeholder^="new password"]', 'short pw')
-  await page.fill('input[placeholder="type it again"]', 'short pw')
+  await pwNew.fill('short pw')
+  await pwAgain.fill('short pw')
   await page.getByRole('button', { name: 'Set password' }).click()
   const shortErr = await page.locator('.modal .error-text').textContent()
-  await page.fill('input[placeholder^="new password"]', PW1)
-  await page.fill('input[placeholder="type it again"]', PW1 + 'x')
+  await pwNew.fill(PW1)
+  await pwAgain.fill(PW1 + 'x')
   await page.getByRole('button', { name: 'Set password' }).click()
   const mismatchErr = await page.locator('.modal .error-text').textContent()
   check('too-short and mismatched passwords rejected before any prompt',
-    /at least 12/.test(shortErr) && /don’t match/.test(mismatchErr), `${shortErr} | ${mismatchErr}`)
+    /at least 12/.test(shortErr) && /do not match/.test(mismatchErr), `${shortErr} | ${mismatchErr}`)
   const before = { ...prompts }
-  await page.fill('input[placeholder="type it again"]', PW1)
+  await pwAgain.fill(PW1)
   await page.getByRole('button', { name: 'Set password' }).click()
-  await page.locator('.sec-row[data-row=password] .sec-ok').waitFor({ timeout: 5 * 60_000 })
+  await page.locator('#security [data-row=password] .sec-ok').waitFor({ timeout: 5 * 60_000 })
   check('password set with no wallet prompt, sidebar shows "✓ Set  Change"',
     prompts.sign === before.sign && prompts.tx === before.tx &&
       (await page.getByRole('button', { name: 'Change recovery password' }).count()) === 1,
     JSON.stringify({ sign: prompts.sign - before.sign, tx: prompts.tx - before.tx }))
 
-  const secLayout = () => page.$$eval('[data-guide="security"] .sec-row', (els) => els.map((e) => {
+  const secLayout = () => page.$$eval('#security .file-row-item', (els) => els.map((e) => {
     const r = (sel) => {
       const el = e.querySelector(sel)
       return el && el.textContent ? el.getBoundingClientRect() : null
     }
-    const label = r('.sec-label'), status = r('.sec-status > *'), action = r('.sec-act > *')
+    const label = r('dt'), status = r('dd:not(.row-icon-btn) > *'), action = r('dd.row-icon-btn > *')
     return {
       row: e.dataset.row,
       label: Math.round(label.left),
@@ -229,25 +232,24 @@ try {
   check('security rows: labels, statuses and actions each in one column',
     aligned(layout), JSON.stringify(layout.map((x) => `${x.row}@${x.label}/${x.status}/${x.action}: ${x.text}`)))
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'Folders and settings' }).click()
   await page.waitForTimeout(400)
   layout = await secLayout()
-  const overflow = await page.$eval('.sidebar', (el) => el.scrollWidth - el.clientWidth)
+  const overflow = await page.$eval('#security', (el) => el.scrollWidth - el.clientWidth)
   check('…also at phone width, no overflow', aligned(layout) && overflow <= 0,
     JSON.stringify({ overflow, cols: layout.map((x) => `${x.label}/${x.status}/${x.action}`) }))
-  await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1280, height: 900 })
 
   await page.reload() // reconnects by itself
-  await page.locator('.sec-row[data-row=password] .sec-ok').waitFor({ timeout: 3 * 60_000 })
+  await settings.click({ timeout: 3 * 60_000 })
+  await page.locator('#security [data-row=password] .sec-ok').waitFor({ timeout: 3 * 60_000 })
   check('status read back from 0G after reload', true)
 
   // ── change it ──
   await page.getByRole('button', { name: 'Change recovery password' }).click()
   const title = await page.locator('.modal h2').textContent()
   const warn = await page.locator('.modal').textContent()
-  await page.fill('input[placeholder^="new password"]', PW2)
-  await page.fill('input[placeholder="type it again"]', PW2)
+  await pwNew.fill(PW2)
+  await pwAgain.fill(PW2)
   await page.getByRole('button', { name: 'Change password' }).click()
   await page.locator('.modal').waitFor({ state: 'detached', timeout: 5 * 60_000 })
   check('change dialog says it replaces the old password', title === 'Change recovery password' && /stops working/.test(warn))
@@ -260,9 +262,9 @@ try {
   const p2 = await ro.newPage()
   p2.on('pageerror', (e) => errors.push(`ro pageerror: ${e.message}`))
   await p2.goto(base)
-  await p2.getByRole('button', { name: 'Open your drive with its recovery password' }).click()
+  await p2.getByRole('button', { name: 'Lost access to your wallet?' }).click()
   await signInByEmail(p2)
-  await p2.fill('input[placeholder^="drive\'s wallet address"]', wallet.address)
+  await p2.getByLabel('Wallet address', { exact: true }).fill(wallet.address)
   const tryPw = async (pw) => {
     await p2.fill('.lost-wallet input[type=password]', pw)
     await p2.getByRole('button', { name: 'Open drive' }).click()
@@ -277,17 +279,20 @@ try {
   await tryPw(PW2)
   await p2.locator('table .fname-btn', { hasText: 'notes.txt' }).waitFor({ timeout: 3 * 60_000 })
   check('new password opens the drive read-only, file listed', (await p2.locator('.ro-badge').count()) === 1, `${((Date.now() - t) / 1000).toFixed(1)} s`)
+  const firstMenuTrigger = p2.locator('table tbody tr .row-more-btn .more-btn').first()
+  await firstMenuTrigger.click()
   const controls = await p2.evaluate(() => ({
-    dropzone: !!document.querySelector('.dropzone'),
+    dropzone: !!document.querySelector('.new-btn, .upload-target, input.file-picker:not(:disabled)'),
     newFolder: [...document.querySelectorAll('button')].some((b) => b.textContent.includes('New folder')),
     move: !!document.querySelector('[aria-label="Move to…"]'),
     rename: !!document.querySelector('[aria-label="Rename"]'),
-    trash: !!document.querySelector('[aria-label="Move to trash"]'),
+    trash: [...document.querySelectorAll('.menu-anchor > .action-menu [role="menuitem"]')].some((b) => b.textContent?.trim() === 'Move to trash'),
     download: !!document.querySelector('[aria-label="Download"]'),
   }))
+  await p2.keyboard.press('Escape')
   check('no upload / new folder / move / rename controls; download and trash kept (D55)',
     !controls.dropzone && !controls.newFolder && !controls.move && !controls.rename && controls.trash && controls.download, JSON.stringify(controls))
-  await p2.locator('table .fname-btn', { hasText: 'notes.txt' }).click()
+  await p2.locator('table .fname-btn', { hasText: 'notes.txt' }).dblclick()
   await p2.locator('.preview-text').waitFor({ timeout: 3 * 60_000 })
   const text = await p2.textContent('.preview-text')
   check('file previews and decrypts', text === CONTENT, JSON.stringify(text.slice(0, 30)))
@@ -296,27 +301,33 @@ try {
   await p2.keyboard.press('Escape')
   const roThumbs = await gridThumbsSaved(p2)
   check('read-only: photo thumbnail shown but not saved on this device', roThumbs === 0, `${roThumbs} saved`)
-  const rows = await p2.$$eval('.sec-row', (els) => els.map((e) => e.dataset.row))
-  check('read-only sidebar: only the key file row', JSON.stringify(rows) === '["key-file"]', JSON.stringify(rows))
+  await p2.locator('.sidebar').getByRole('button', { name: 'Settings' }).click()
+  await p2.locator('#security').waitFor()
+  const rows = await p2.$$eval('#security [data-row]', (els) => els.map((e) => e.dataset.row))
+  check('read-only Settings: only the key file row', JSON.stringify(rows) === '["key-file"]', JSON.stringify(rows))
+  await p2.locator('.sidebar').getByRole('button', { name: 'My drive', exact: true }).click()
 
   // ── read-only, deleting (D55): a file to trash, then forever
   const row = (name) => p2.locator('tr', { has: p2.locator('.fname-btn', { hasText: name }) })
-  await row('cat.jpg').getByRole('button', { name: 'Move to trash' }).click()
+  await row('cat.jpg').locator('.row-more-btn .more-btn').click()
+  await p2.locator('.menu-anchor > .action-menu').getByRole('menuitem', { name: 'Move to trash' }).click()
   await row('cat.jpg').waitFor({ state: 'detached', timeout: 2 * 60_000 })
   await p2.locator('.nav-item', { hasText: 'Trash' }).click()
   await row('cat.jpg').waitFor({ timeout: 2 * 60_000 })
   const note = await p2.locator('.trash-note').textContent()
+  await row('cat.jpg').hover()
   await row('cat.jpg').getByRole('button', { name: 'Delete forever' }).click()
   await p2.getByRole('alertdialog').getByRole('button', { name: 'Delete forever' }).click()
   await row('cat.jpg').waitFor({ state: 'detached', timeout: 3 * 60_000 })
   check('read-only: a file goes to trash, then is deleted forever; the trash says it costs until then',
-    !(await row('cat.jpg').count()) && /still stored, and paid for/.test(note ?? ''), note)
+    !(await row('cat.jpg').count()) && /still count toward storage costs/.test(note ?? ''), note)
   await p2.locator('.nav-item', { hasText: 'My Drive' }).click()
 
   // ── read-only: delete everything
   // listed here first: it may still hold what was just deleted forever (the listing lags a delete), so the page may name fewer
   const listed1 = await runFiles(new RelayerClient(V2_TESTNET), deriveStorageKey(hexToBytes(masterKeyHex)))
-  await p2.getByRole('button', { name: 'Delete everything…' }).click()
+  await p2.locator('.sidebar').getByRole('button', { name: 'Settings' }).click()
+  await p2.locator('#account').getByRole('button', { name: 'Delete everything…' }).click()
   const asked = await confirmDeleteEverything(p2)
   await p2.locator('.lost-emptied').waitFor({ timeout: 5 * 60_000 })
   const said = await p2.locator('.lost-emptied').textContent()
@@ -331,9 +342,9 @@ try {
   await mockAccountService(none)
   const p3 = await none.newPage()
   await p3.goto(base)
-  await p3.getByRole('button', { name: 'Open your drive with its recovery password' }).click()
+  await p3.getByRole('button', { name: 'Lost access to your wallet?' }).click()
   await signInByEmail(p3)
-  await p3.fill('input[placeholder^="drive\'s wallet address"]', ethers.Wallet.createRandom().address)
+  await p3.getByLabel('Wallet address', { exact: true }).fill(ethers.Wallet.createRandom().address)
   await p3.fill('.lost-wallet input[type=password]', PW2)
   await p3.getByRole('button', { name: 'Open drive' }).click()
   const noneErr = await p3.locator('.lost-wallet .error-text').textContent({ timeout: 2 * 60_000 })
@@ -346,9 +357,9 @@ try {
     await page.goto(base)
     await connectExtension(page)
     await createDrive(page)
-    await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 5 * 60_000 })
+    await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 5 * 60_000 })
     masterKeyHex2 = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), wallet.address)
-    await page.setInputFiles('.dropzone input[type=file]', [{ name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('second drive ' + Date.now()) }])
+    await page.setInputFiles('input.file-picker', [{ name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('second drive ' + Date.now()) }])
     await page.locator('table .fname-btn', { hasText: 'second.txt' }).waitFor({ timeout: 8 * 60_000 })
     await context.close()
   }
@@ -358,9 +369,9 @@ try {
   const p4 = await em.newPage()
   p4.on('pageerror', (e) => errors.push(`email-only pageerror: ${e.message}`))
   await p4.goto(base)
-  await p4.getByRole('button', { name: 'Open your drive with its recovery password' }).click()
+  await p4.getByRole('button', { name: 'Lost access to your wallet?' }).click()
   await signInByEmail(p4)
-  const link = p4.getByRole('button', { name: 'Delete everything in this account' })
+  const link = p4.getByRole('button', { name: 'delete all files in this account' })
   await link.waitFor({ timeout: 60_000 })
   const panel390 = await p4.evaluate(() => {
     const panel = document.querySelector('.lost-wallet').getBoundingClientRect()

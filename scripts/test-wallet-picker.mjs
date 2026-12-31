@@ -23,7 +23,7 @@ import { connectExtension } from './lib/connect.mjs'
 import { ethers } from 'ethers'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { RelayerClient, V2_TESTNET, deriveStorageKey, getNetworkConfig, hexToBytes } from '../core/dist/index.js'
-import { createDrive, mockAccountService, revokeTestKeys, runFiles } from './lib/account.mjs'
+import { createDrive, mockAccountService, revokeTestKeys, runFiles, signInByEmail } from './lib/account.mjs'
 
 const base = process.argv[2] ?? 'http://localhost:5173'
 const network = getNetworkConfig('testnet', 'turbo')
@@ -97,8 +97,10 @@ const relayer = new RelayerClient(V2_TESTNET)
 /** drive keys of the drives this run created: their files are deleted at the end */
 const drives = []
 const keep = async (page, address) => {
-  const hex = await page.evaluate((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), address)
-  if (hex) drives.push(hex)
+  const hex = await page
+    .waitForFunction((a) => localStorage.getItem('0gdrive:masterkey:' + a.toLowerCase()), address, { timeout: 3 * 60_000 })
+    .then((handle) => handle.jsonValue(), () => null)
+  if (hex && !drives.includes(hex)) drives.push(hex)
 }
 /** Delete the drives kept so far: one drive per account (D48), so the next wallet's can be made. */
 const discard = async () => {
@@ -164,30 +166,52 @@ try {
   {
     const { context, page } = await open([alpha, beta])
     await page.goto(base)
-    await page.getByRole('button', { name: 'Connect wallet' }).click()
+    await page.getByRole('button', { name: 'Get started' }).click()
     await page.locator('.wallet-picker').waitFor()
     const names = await pickerNames(page)
-    const icons = await page.$$eval('.wallet-picker .wallet-option img', (els) => els.length)
-    check('two wallets: picker lists both, with the announced icon', names.length === 2 && names.includes('Alpha Wallet') && names.includes('Beta Wallet') && icons === 1, JSON.stringify({ names, icons }))
+    const iconAudit = await page.$$eval('.wallet-picker .wallet-option', (opts) => {
+      const items = opts.map((o) => ({
+        name: o.querySelector('.wallet-name')?.textContent ?? '',
+        imgSrc: o.querySelector('img.wallet-icon')?.getAttribute('src') ?? '',
+        hasFallbackSvg: Boolean(o.querySelector('.wallet-icon-fallback[aria-hidden="true"] svg')),
+        hasBlank: Boolean(o.querySelector('.wallet-icon-blank')),
+      }))
+      return items
+    })
+    const alphaIcon = iconAudit.find((i) => i.name === 'Alpha Wallet')
+    const betaIcon = iconAudit.find((i) => i.name === 'Beta Wallet')
+    const wcIcon = iconAudit.find((i) => i.name.startsWith('WalletConnect'))
+    check(
+      'two wallets: picker lists both, announced icon rendered, iconless wallet uses SVG fallback (and WalletConnect uses SVG when shown)',
+      names.length === 2 &&
+        names.includes('Alpha Wallet') &&
+        names.includes('Beta Wallet') &&
+        Boolean(alphaIcon?.imgSrc.startsWith('data:image/svg+xml')) &&
+        Boolean(betaIcon && !betaIcon.imgSrc && betaIcon.hasFallbackSvg && !betaIcon.hasBlank) &&
+        iconAudit.every((i) => !i.hasBlank) &&
+        (!wcIcon || wcIcon.imgSrc.startsWith('data:image/svg+xml,')),
+      JSON.stringify({ names, iconAudit })
+    )
 
     await page.keyboard.press('Escape')
     await page.locator('.wallet-picker').waitFor({ state: 'detached' })
     check('Escape dismisses it, no wallet asked to connect',
       alpha.count('eth_requestAccounts') === 0 && beta.count('eth_requestAccounts') === 0)
 
-    await page.getByRole('button', { name: 'Connect wallet' }).click()
+    await page.getByRole('button', { name: 'Get started' }).click()
     await page.getByRole('button', { name: /Beta Wallet/ }).click()
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
     check('the chosen wallet connects; the other gets no request',
       beta.count('eth_requestAccounts') === 1 && alpha.calls.length === 0, JSON.stringify({ alpha: alpha.calls.length, beta: beta.calls.length }))
 
     await page.reload()
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
     check('after a reload, the last-used wallet reconnects by itself, without a prompt',
       beta.count('eth_requestAccounts') === 1 && alpha.count('eth_requestAccounts') === 0,
       JSON.stringify({ beta: beta.calls.slice(-4) }))
-    await page.getByRole('button', { name: 'Wallet menu' }).click()
-    await page.getByRole('menuitem', { name: 'Switch wallet or account' }).click()
+    // the steps after the sign-in offer Switch wallet
+    await signInByEmail(page)
+    await page.getByRole('button', { name: 'Switch wallet', exact: true }).click({ timeout: 120_000 })
     await page.locator('.wallet-picker').waitFor()
     const first = await page.$eval('.wallet-picker .wallet-option', (e) => e.textContent)
     check('Switch wallet: the picker opens, the last-used wallet first and marked', first === 'Beta WalletLast used', JSON.stringify(first))
@@ -199,13 +223,25 @@ try {
   {
     const w = mockWallet('Gamma Wallet', 'com.example.gamma')
     const { context, page } = await open([w])
-    const shown = () => page.locator('.address').getAttribute('title')
+    // the app shows the connected wallet in Settings, once its drive is open
+    const shown = async () => {
+      await page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true }).click()
+      return page.locator('.wallet-addr code').getAttribute('title')
+    }
+    const short = (a) => `${a.slice(0, 8)}…${a.slice(-6)}`.toLowerCase()
     const emit = (addr) => page.evaluate((a) => window.__emit(0, 'accountsChanged', a ? [a] : []), addr).catch(() => {})
-    const onAccount = (addr) =>
-      page.waitForFunction((a) => document.querySelector('.address')?.getAttribute('title') === a, addr, { timeout: 120_000 })
+    // a change of wallet or account reloads the page
+    const reloadsOn = async (act) => {
+      const loaded = page.waitForEvent('load', { timeout: 120_000 })
+      await act()
+      await loaded
+    }
+    // with nothing running, leaving asks no question first
+    const idle = () => page.locator('.progress-line.on').waitFor({ state: 'detached', timeout: 3 * 60_000 })
+    const drive = page.getByRole('button', { name: 'New', exact: true })
     await page.goto(base)
     await connectExtension(page)
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
     const A = w.address()
 
     // wallets also announce the account on connect: the same one changes nothing
@@ -214,59 +250,59 @@ try {
     await page.waitForTimeout(1500)
     check('the same account announced again: nothing happens', await page.evaluate(() => window.__marker === 1))
 
-    // the user picks another account in the wallet
+    // the user picks another account in the wallet: its drive is made, and Settings names it
     w.use(1)
     const B = w.address()
-    await emit(B)
-    await onAccount(B)
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await reloadsOn(() => emit(B))
+    await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
+    const fresh = (await page.evaluate(() => window.__marker)) === undefined
+    await createDrive(page)
+    await keep(page, B)
+    await drive.waitFor({ timeout: 3 * 60_000 })
     check('another account in the wallet: the app starts over in it, nothing of the first left',
-      (await page.evaluate(() => window.__marker)) === undefined && (await shown()) === B)
+      fresh && (await shown()) === B)
 
-    // the menu at phone width
-    await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByRole('button', { name: 'Wallet menu' }).click()
-    const menu = await page.evaluate(() => {
-      const m = document.querySelector('.wallet-menu').getBoundingClientRect()
-      const items = [...document.querySelectorAll('.wallet-menu [role=menuitem]')].map((b) => Math.round(b.getBoundingClientRect().height))
-      const btn = document.querySelector('.wallet-menu-btn').getBoundingClientRect()
-      return { left: Math.round(m.left), right: Math.round(m.right), items, btn: Math.round(btn.width), overflow: document.documentElement.scrollWidth - innerWidth }
-    })
-    await page.keyboard.press('Escape')
-    const closed = (await page.locator('.wallet-menu').count()) === 0
-    check('phone: wallet menu inside the screen, with the theme switch, ≥44 px items, Escape closes it',
-      menu.left >= 0 && menu.right <= 390 && menu.overflow <= 0 && menu.items.length === 3 && menu.items.every((h) => h >= 44) && menu.btn >= 30 && closed,
-      JSON.stringify({ ...menu, closed }))
-    await page.setViewportSize({ width: 1280, height: 900 })
-
-    // Switch wallet or account: the wallet shows its accounts (here: picks A)
-    await page.getByRole('button', { name: 'Wallet menu' }).click()
-    await connectExtension(page, page.getByRole('menuitem', { name: 'Switch wallet or account' }))
-    await onAccount(A)
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    // Switch wallet or account, in Settings: the wallet shows its accounts (here: picks A, which
+    // has no drive: signed in, the account's drive is B's)
+    await idle()
+    await reloadsOn(() => connectExtension(page, page.getByRole('button', { name: 'Switch wallet or account' })))
+    await signInByEmail(page)
+    const other = page.locator('.step-card', { hasText: 'belongs to another wallet' })
+    await other.waitFor({ timeout: 120_000 })
+    const names = (await other.textContent()).toLowerCase()
     check('Switch wallet or account: asks the wallet, then the app reloads into the chosen account',
-      w.count('wallet_requestPermissions') === 1 && (await shown()) === A)
+      w.count('wallet_requestPermissions') === 1 && names.includes(short(B)) && (await drive.count()) === 0, JSON.stringify({ names }))
 
-    // Disconnect, and stay disconnected across a reload
-    await page.getByRole('button', { name: 'Wallet menu' }).click()
-    await page.getByRole('menuitem', { name: 'Disconnect' }).click()
-    await page.getByRole('button', { name: 'Connect wallet' }).waitFor({ timeout: 60_000 })
+    // the step's own switch: back to B, whose drive opens
+    await reloadsOn(() => connectExtension(page, page.getByRole('button', { name: 'Connect the other wallet' })))
+    await drive.waitFor({ timeout: 3 * 60_000 })
+    check('…and from the setup step: the wallet asked again, the chosen account’s drive opens',
+      w.count('wallet_requestPermissions') === 2 && (await shown()) === B)
+
+    // Disconnect (in Settings), and stay disconnected across a reload
+    await idle()
+    await reloadsOn(() => page.getByRole('button', { name: 'Disconnect', exact: true }).click())
+    await page.getByRole('button', { name: 'Get started' }).waitFor({ timeout: 60_000 })
     await page.reload()
-    await page.getByRole('button', { name: 'Connect wallet' }).waitFor({ timeout: 60_000 })
+    await page.getByRole('button', { name: 'Get started' }).waitFor({ timeout: 60_000 })
     check('Disconnect: back to the start screen, and a reload stays disconnected',
-      w.count('wallet_revokePermissions') === 1 && (await page.locator('.address').count()) === 0)
+      w.count('wallet_revokePermissions') === 1 && (await drive.count()) === 0)
     await connectExtension(page)
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await drive.waitFor({ timeout: 3 * 60_000 })
+    const asked = w.count('eth_requestAccounts')
     await page.reload()
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
-    check('connecting again: the next reload reconnects by itself', (await shown()) === A)
+    await drive.waitFor({ timeout: 3 * 60_000 })
+    check('connecting again: the next reload reconnects by itself',
+      w.count('eth_requestAccounts') === asked && (await shown()) === B)
 
     // the wallet disconnects the site itself
     w.drop()
-    await emit(null)
-    await page.getByRole('button', { name: 'Connect wallet' }).waitFor({ timeout: 60_000 })
-    check('the wallet drops the site: back to the start screen', (await page.locator('.address').count()) === 0)
+    await reloadsOn(() => emit(null))
+    await page.getByRole('button', { name: 'Get started' }).waitFor({ timeout: 60_000 })
+    check('the wallet drops the site: back to the start screen',
+      (await page.locator('.wallet-addr').count()) === 0 && (await drive.count()) === 0)
     await context.close()
+    await discard()
   }
 
   // ── keeping connections warm while idle ──
@@ -279,7 +315,7 @@ try {
     const preconnected = await page.evaluate(() =>
       [...document.querySelectorAll('link[rel=preconnect]')].some((l) => l.href.startsWith('https://evmrpc-testnet.0g.ai')))
     await connectExtension(page)
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
     await page.waitForTimeout(5000) // let the connect traffic settle
     const pings = () => ({ wallet: w.count('eth_blockNumber'), app: rpc.filter((b) => b.includes('eth_blockNumber')).length })
     const a = pings()
@@ -312,7 +348,7 @@ try {
   {
     const { context, page } = await open([alpha, beta], { viewport: { width: 390, height: 844 } })
     await page.goto(base)
-    await page.getByRole('button', { name: 'Connect wallet' }).click()
+    await page.getByRole('button', { name: 'Get started' }).click()
     await page.locator('.wallet-picker').waitFor()
     await page.waitForTimeout(300)
     const m = await page.evaluate(() => {
@@ -334,11 +370,11 @@ try {
     const solo = mockWallet('Solo', 'com.example.solo')
     const { context, page } = await open([solo], { announce: false })
     await page.goto(base)
-    await page.getByRole('button', { name: 'Connect wallet' }).click()
+    await page.getByRole('button', { name: 'Get started' }).click()
     const picker = await page.locator('.wallet-picker').waitFor({ timeout: 3000 }).then(() => true, () => false)
     const all = picker ? await page.$$eval('.wallet-picker .wallet-name', (els) => els.map((e) => e.textContent)) : []
     if (picker) await page.locator('.wallet-picker .wallet-option').first().click()
-    await page.getByRole('button', { name: 'Email me a code' }).waitFor({ timeout: 120_000 })
+    await page.getByRole('button', { name: 'Send code' }).waitFor({ timeout: 120_000 })
     check(picker ? 'one wallet (window.ethereum only) + WalletConnect: the picker lists the wallet first' : 'one wallet (window.ethereum only): connects with no picker',
       (!picker || (all.length === 2 && all[0] === 'Browser wallet' && all[1].startsWith('WalletConnect'))) && solo.count('eth_requestAccounts') === 1,
       JSON.stringify(all))
@@ -361,29 +397,31 @@ try {
     const text = await err.textContent()
     check(`${name}: drive setup refused before any transaction (${wantSigs} signature${wantSigs > 1 ? 's' : ''}), no drive opened`,
       w.count('personal_sign') === wantSigs && w.count('eth_sendTransaction') === 0 &&
-        (await page.getByRole('button', { name: 'New folder', exact: true }).count()) === 0 &&
+        (await page.getByRole('button', { name: 'New', exact: true }).count()) === 0 &&
         (await page.getByRole('button', { name: /Create my drive|Finish setup/ }).count()) === 1,
       JSON.stringify({ sign: w.count('personal_sign'), tx: w.count('eth_sendTransaction'), text: text.slice(0, 120) }))
 
     // the password-only setup it offers: 1 more signature (the binding), then the first root;
     // a non-ECDSA signature from an address with no contract can't be checked, so no drive
-    const form = page.locator('form.password-setup')
+    const form = page.getByRole('region', { name: 'Set up with a recovery password' }).locator('form')
     await form.waitFor({ timeout: 10_000 })
     await form.locator('input').nth(0).fill('violet anchor tundra lemonade')
     await form.locator('input').nth(1).fill('violet anchor tundra lemonade')
-    await form.getByRole('button', { name: 'Create with password' }).click()
+    await form.getByRole('button', { name: 'Create my drive' }).click()
     if (sign === 'random') {
-      await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 3 * 60_000 })
+      // the key file offer comes first, as its own step: Later opens the drive
       await keep(page, w.address())
+      await page.getByRole('button', { name: 'Later', exact: true }).click({ timeout: 3 * 60_000 })
+      await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 3 * 60_000 })
       check(`${name}: a recovery password is offered; with it, 1 more signature and the drive is created, no transaction`,
         w.count('personal_sign') === wantSigs + 1 && w.count('eth_sendTransaction') === 0,
         JSON.stringify({ sign: w.count('personal_sign'), tx: w.count('eth_sendTransaction') }))
     } else {
-      const err2 = page.getByText(/can’t be checked on 0G/).first()
+      const err2 = page.getByText(/smart wallet is not active on 0G yet/).first()
       await err2.waitFor({ timeout: 60_000 })
       check(`${name}: a recovery password is offered, but an undeployed smart account is refused before the first root`,
         w.count('personal_sign') === wantSigs + 1 && w.count('eth_sendTransaction') === 0 &&
-          (await page.getByRole('button', { name: 'New folder', exact: true }).count()) === 0,
+          (await page.getByRole('button', { name: 'New', exact: true }).count()) === 0,
         JSON.stringify({ sign: w.count('personal_sign'), text: (await err2.textContent()).slice(0, 120) }))
     }
     await context.close()
@@ -397,8 +435,8 @@ try {
     await page.goto(base)
     await connectExtension(page)
     await createDrive(page)
-    await page.getByRole('button', { name: 'New folder', exact: true }).waitFor({ timeout: 3 * 60_000 })
     await keep(page, w.address())
+    await page.getByRole('button', { name: 'New', exact: true }).waitFor({ timeout: 3 * 60_000 })
     check('a wallet with no 0G creates its drive: 3 signatures, no transaction',
       w.count('personal_sign') === 3 && w.count('eth_sendTransaction') === 0,
       JSON.stringify({ sign: w.count('personal_sign'), tx: w.count('eth_sendTransaction') }))
@@ -413,9 +451,9 @@ try {
     await page.goto(base)
     await connectExtension(page)
     await createDrive(page)
-    await page.locator('form.password-setup').waitFor({ timeout: 60_000 })
+    await page.getByRole('region', { name: 'Set up with a recovery password' }).locator('form').waitFor({ timeout: 60_000 })
     const m = await page.evaluate(() => {
-      const parts = [...document.querySelectorAll('form.password-setup input, form.password-setup button')].map((e) => e.getBoundingClientRect())
+      const parts = [...document.getElementById('new-password').form.querySelectorAll('input, button')].map((e) => e.getBoundingClientRect())
       return { right: Math.max(...parts.map((r) => r.right)), left: Math.min(...parts.map((r) => r.left)), minHeight: Math.min(...parts.map((r) => r.height)), scroll: document.scrollingElement.scrollWidth, width: window.innerWidth }
     })
     check('phone: the recovery-password setup fits 390 px, no horizontal scroll',
