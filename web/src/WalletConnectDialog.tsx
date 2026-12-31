@@ -152,7 +152,7 @@ export function WalletConnectDialog() {
       <div className="wc-approve" role="status">
         <span>{touch ? t('wc.approveTouch', { wallet: who }) : t('wc.approveDesktop', { wallet: who })}</span>
         {link && (
-          <a className="btn primary" href={link} rel="noopener">
+          <a className="btn primary" href={link} target="_blank" rel="noopener noreferrer">
             {t('wc.openWallet', { wallet: who })}
           </a>
         )}

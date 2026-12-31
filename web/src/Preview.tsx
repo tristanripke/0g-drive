@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FileMeta } from '@0gdrive/core'
 import { useI18n } from './i18n'
 import { loadPdfjs } from './pdfjs'
+import { isSvgMime, normalizeMime } from './previewSanitize'
 import { getSavedThumb, saveThumb, thumbKey } from './thumbStore'
 
 // ─── Thumbnails ───────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ async function svgSize(blob: Blob, img: HTMLImageElement): Promise<[number, numb
  * and only its rasterized pixels leave this function.
  */
 async function decodeImage(blob: Blob, mime: string): Promise<Decoded> {
-  if (mime !== SVG_MIME) {
+  if (!isSvgMime(mime)) {
     const bmp = await createImageBitmap(blob)
     return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() }
   }
@@ -96,7 +97,7 @@ async function imageThumb(blob: Blob, mime: string): Promise<string | undefined>
   if (blob.size > THUMB_MAX_IMAGE_BYTES) return undefined
   const img = await decodeImage(blob, mime)
   // an SVG stating a small size (an icon) is still drawn at full thumbnail size
-  const f = mime === SVG_MIME ? THUMB_MAX_DIM / Math.max(img.width, img.height) : 1
+  const f = isSvgMime(mime) ? THUMB_MAX_DIM / Math.max(img.width, img.height) : 1
   try {
     return drawScaled(img.source, img.width * f, img.height * f)
   } finally {
@@ -153,7 +154,7 @@ async function videoThumb(blob: Blob): Promise<string | undefined> {
 const PDF_RENDER_TIMEOUT_MS = 15_000
 
 function isPdfFile(mime: string, name: string): boolean {
-  return mime === 'application/pdf' || name.split('.').pop()?.toLowerCase() === 'pdf'
+  return normalizeMime(mime) === 'application/pdf' || name.split('.').pop()?.toLowerCase() === 'pdf'
 }
 
 const MAX_PAGE_PIXELS = 1_000_000
@@ -195,7 +196,7 @@ async function pdfThumb(blob: Blob): Promise<string | undefined> {
 
 /** Images we can draw a thumbnail of (raster formats, and SVG via decodeImage). */
 function isThumbImage(mime: string): boolean {
-  return mime.startsWith('image/')
+  return normalizeMime(mime).startsWith('image/')
 }
 
 /** Files that get a drawn thumbnail when they have none: images and PDFs. */
@@ -207,7 +208,7 @@ function isDrawable(meta: FileMeta): boolean {
 export async function makeThumbnail(file: Blob, mime: string, name = ''): Promise<string | undefined> {
   try {
     if (isThumbImage(mime)) return await imageThumb(file, mime)
-    if (mime.startsWith('video/')) return await videoThumb(file)
+    if (normalizeMime(mime).startsWith('video/')) return await videoThumb(file)
     if (isPdfFile(mime, name)) return await pdfThumb(file)
   } catch {
     // unsupported codec/format — the file just keeps its type icon
@@ -315,7 +316,7 @@ async function hiresThumb(blob: Blob, mime: string, name: string): Promise<Blob 
     const page = await drawPdfPage(blob, HIRES_DIM, true)
     return new Promise<Blob | null>((r) => page.toBlob(r, 'image/jpeg', 0.85))
   }
-  const svg = mime === SVG_MIME
+  const svg = isSvgMime(mime)
   const probe = await decodeImage(blob, mime)
   try {
     // vector art is drawn at the target size (it may state a tiny one)
@@ -522,41 +523,6 @@ export const FileThumb = memo(function FileThumb({
   return <><img ref={(el) => { imgRef.current = el }} className={cls} src={src} alt="" loading="lazy" draggable={false} />{badge}</>
 })
 
-// ─── Preview classification ───────────────────────────────────────────
+// ─── Preview classification (re-exported from pure previewSanitize) ───
 
-export const PREVIEW_MAX_BYTES = 100 * 1024 * 1024
-const TEXT_MAX_BYTES = 2 * 1024 * 1024
-const TEXT_EXTS = [
-  'txt', 'md', 'csv', 'json', 'log', 'yml', 'yaml', 'toml', 'xml', 'ini',
-  'ts', 'tsx', 'js', 'jsx', 'mjs', 'py', 'rs', 'go', 'c', 'h', 'cpp', 'java',
-  'sh', 'css', 'sql', 'sol',
-]
-const HTML_EXTS = ['html', 'htm', 'xhtml']
-const MARKDOWN_EXTS = ['md', 'markdown']
-
-export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'html' | 'markdown' | 'text' | 'none'
-
-export function previewKind(meta: FileMeta, data?: Uint8Array): PreviewKind {
-  const ext = meta.name.split('.').pop()?.toLowerCase() ?? ''
-  const m = meta.mime
-  if (m.startsWith('image/')) return 'image'
-  if (m.startsWith('video/')) return 'video'
-  if (m.startsWith('audio/')) return 'audio'
-  if (m === 'application/pdf' || ext === 'pdf') {
-    // only hand bytes to the PDF viewer if they really are a PDF
-    if (!data) return 'pdf'
-    const head = new TextDecoder().decode(data.subarray(0, 5))
-    return head === '%PDF-' ? 'pdf' : 'none'
-  }
-  if ((m === 'text/html' || HTML_EXTS.includes(ext)) && meta.size <= TEXT_MAX_BYTES) return 'html'
-  if ((m === 'text/markdown' || MARKDOWN_EXTS.includes(ext)) && meta.size <= TEXT_MAX_BYTES) return 'markdown'
-  if ((m.startsWith('text/') || m.includes('json') || TEXT_EXTS.includes(ext)) && meta.size <= TEXT_MAX_BYTES) {
-    return 'text'
-  }
-  return 'none'
-}
-
-/** Can this file be previewed at all (before downloading it)? */
-export function canPreview(meta: FileMeta): boolean {
-  return meta.size <= PREVIEW_MAX_BYTES && previewKind(meta) !== 'none'
-}
+export { canPreview, PREVIEW_MAX_BYTES, previewKind, type PreviewKind } from './previewSanitize'

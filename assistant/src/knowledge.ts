@@ -317,12 +317,47 @@ export async function findFiles(query: string, limit = 40, signal?: AbortSignal)
   return { matches: matches.slice(0, limit), total: matches.length }
 }
 
-/** a link a person can open for a cited path */
-export function publicUrl(path: string): string | null {
-  if (path.startsWith('docs:')) return `https://docs.0g.ai/${path.slice(5).replace(/\.md$/, '')}`
-  const doc = docsByPath.get(path)
+/** Allow only https: links on 0g.ai (or subdomains) and github.com/0gfoundation/. */
+export function isAllowedExternalUrl(href: string): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(href)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false
+  const host = parsed.hostname.toLowerCase()
+  if (host === '0g.ai' || host.endsWith('.0g.ai')) return true
+  if (host === 'github.com') {
+    const p = parsed.pathname
+    if (p.includes('..') || /%(?:2e|2f|5c)/i.test(p)) return false
+    return /^\/0gfoundation(?:\/|$)/i.test(p)
+  }
+  return false
+}
+
+export function resolvePublicUrl(
+  path: string,
+  docsMap: ReadonlyMap<string, Pick<Doc, 'u'>>,
+  reposMap: ReadonlyMap<string, Pick<Repo, 'repo' | 'commit' | 'files'>>
+): string | null {
+  if (path.startsWith('docs:')) {
+    const slug = path.slice(5)
+    if (!slug || slug.startsWith('/') || slug.includes('..') || /[\\?#]/.test(slug) || /%(?:2e|2f|5c)/i.test(slug)) {
+      return null
+    }
+    return `https://docs.0g.ai/${slug.replace(/\.md$/, '')}`
+  }
+  const doc = docsMap.get(path)
   if (doc) return doc.u
   const m = /^github:([^/]+\/[^/]+)\/(.+)$/.exec(path)
-  const repo = m ? reposByName.get(m[1]) : undefined
-  return m && repo ? `https://github.com/${repo.repo}/blob/${repo.commit}/${m[2]}` : null
+  const repo = m ? reposMap.get(m[1]) : undefined
+  return m && repo?.files.includes(m[2])
+    ? `https://github.com/${repo.repo}/blob/${repo.commit}/${m[2]}`
+    : null
+}
+
+/** a link a person can open for a cited path */
+export function publicUrl(path: string): string | null {
+  return resolvePublicUrl(path, docsByPath, reposByName)
 }

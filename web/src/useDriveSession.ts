@@ -52,6 +52,7 @@ import {
 } from './v2drive'
 import {
   activeProvider,
+  clearStoredDriveSecrets,
   connectWallet,
   disconnectWallet,
   formatWalletError,
@@ -337,6 +338,9 @@ export function useDriveSession({
 
   const adoptWallet = useCallback(
     (state: WalletState) => {
+      if (walletAddressRef.current && walletAddressRef.current.toLowerCase() !== state.address.toLowerCase()) {
+        void clearStoredDriveSecrets()
+      }
       walletRef.current = state
       walletAddressRef.current = state.address
       setWallet(state)
@@ -575,7 +579,9 @@ export function useDriveSession({
     const offAccounts = onAccountsChanged((accounts) => {
       if (readOnlyRef.current || !walletAddressRef.current) return
       if (accounts[0]?.toLowerCase() === walletAddressRef.current.toLowerCase()) return
-      window.location.reload()
+      void clearStoredDriveSecrets().finally(() => {
+        window.location.reload()
+      })
     })
     return () => {
       offChain()

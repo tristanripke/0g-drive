@@ -98,9 +98,20 @@ export default function App() {
   }, [driveBoot.active])
 
   useEffect(() => {
+    if (shareHash && isShareHash(window.location.hash)) {
+      history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+    }
+  }, [shareHash])
+
+  useEffect(() => {
     const onHash = () => {
       const h = window.location.hash
-      setShareHash(isShareHash(h) ? h : null)
+      if (isShareHash(h)) {
+        setShareHash(h)
+        history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+      } else {
+        setShareHash(null)
+      }
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)

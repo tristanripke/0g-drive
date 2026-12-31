@@ -1,6 +1,8 @@
 import { BrowserProvider, formatEther, type JsonRpcSigner } from 'ethers'
 import type { NetworkConfig } from '@0gdrive/core'
 import { t } from './i18n'
+import { clearThumbCaches } from './Preview'
+import { clearSavedThumbs } from './thumbStore'
 import { setWalletConnectNetwork } from './walletConnect'
 import { extractWalletErrorMessage, walletErrorCode } from './walletErrors'
 import {
@@ -160,6 +162,28 @@ export async function reconnectWallet(network: NetworkConfig): Promise<WalletSta
   }
 }
 
+/** Clear persisted drive keys, share keys, and plaintext thumbnail caches on explicit disconnect or account switch. */
+export async function clearStoredDriveSecrets(): Promise<void> {
+  clearThumbCaches()
+  try {
+    const toRemove: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key && (key.startsWith('0gdrive:masterkey:') || key.startsWith('0gdrive:sharekey:'))) {
+        toRemove.push(key)
+      }
+    }
+    for (const key of toRemove) localStorage.removeItem(key)
+  } catch {
+    // ignore unavailable storage
+  }
+  try {
+    await clearSavedThumbs()
+  } catch {
+    // ignore IndexedDB errors
+  }
+}
+
 /**
  * Let the user pick a wallet (if several) and an account in it, then
  * reload into that account. Resolves false when they cancel or keep the
@@ -184,6 +208,7 @@ export async function switchWallet(network: NetworkConfig, current: string): Pro
   const eth = selectWallet(option)
   await ensureNetwork(network, eth, new BrowserProvider(eth))
   setWalletDisconnected(false)
+  await clearStoredDriveSecrets()
   location.reload()
   return true
 }
@@ -192,6 +217,7 @@ export async function switchWallet(network: NetworkConfig, current: string): Pro
  *  a site do that), then reload to the start screen. */
 export async function disconnectWallet(): Promise<void> {
   setWalletDisconnected(true)
+  await clearStoredDriveSecrets()
   try {
     await active?.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] })
   } catch {

@@ -17,6 +17,8 @@ import type { Theme } from './theme'
 import { readShared } from './v2drive'
 import { chooseWallet, hasWallet, selectWallet } from './wallet'
 
+const ROOT_HASH_RE = /^0x[0-9a-fA-F]{64}$/
+
 class VisitorKnownError extends Error {}
 
 export function ShareVisitorView({
@@ -98,6 +100,9 @@ export function ShareVisitorView({
       const privateKey = viaWallet ? await walletShareKey() : keyInput.trim()
       if (privateKey === null) return
       if (invalidReason) throw new VisitorKnownError(invalidReason)
+      if (!Array.isArray(p.r) || p.r.length === 0 || !p.r.every((h) => typeof h === 'string' && ROOT_HASH_RE.test(h))) {
+        throw new VisitorKnownError(t('share.visitor.loadFailed'))
+      }
       setBusy(t('share.visitor.downloading'))
       if (!p.g) throw new VisitorKnownError(t('share.visitor.noGrantReason'))
       const fileKey = mode === 'link' ? p.k : await unwrapFileKeyWithPrivateKey(privateKey, p.w)

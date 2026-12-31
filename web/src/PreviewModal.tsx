@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { FileMeta } from '@0gdrive/core'
-import { drawsPdfPages, PdfPages } from './PdfPages'
+import { PdfPages } from './PdfPages'
 import { HtmlPreview } from './HtmlPreview'
 import { MarkdownPreview } from './MarkdownPreview'
 import { closeOnBackdrop } from './backdrop'
@@ -9,6 +9,7 @@ import { useI18n } from './i18n'
 import { Icon } from './icons'
 import { loadPdfjs } from './pdfjs'
 import { PREVIEW_MAX_BYTES, previewKind, type BytesLoader } from './Preview'
+import { isSvgMime, normalizeMime, SVG_PREVIEW_CSP, inertSvgDocument } from './previewSanitize'
 import { useModalLayer } from './useModalLayer'
 
 export function PreviewModal({
@@ -74,24 +75,28 @@ export function PreviewModal({
   }, [meta, load, tooBig, unpreviewable, initialKind])
 
   const kind = data ? previewKind(meta, data) : initialKind
-  const drawPages = kind === 'pdf' && drawsPdfPages()
 
   useEffect(() => {
     if (!data) return
-    if (kind === 'text' || kind === 'html' || kind === 'markdown') {
+    if (kind === 'text' || kind === 'html' || kind === 'markdown' || kind === 'svg') {
       setText(new TextDecoder('utf-8', { fatal: false }).decode(data))
       setUrl(null)
       return
     }
-    if (kind === 'none' || drawPages) return
-    // HTML never gets an object URL (a blob: URL would run with the app's
-    // origin): it's shown from its text, sandboxed (HtmlPreview.tsx). Only
-    // media types and iframe-rendered PDFs get one.
-    const type = kind === 'pdf' ? 'application/pdf' : meta.mime
+    if (kind === 'none' || kind === 'pdf') return
+    // HTML, SVG, and PDF never receive same-origin blob: URLs: HTML/SVG render in
+    // sandbox="" srcDoc iframes and PDFs render onto canvas pages via PdfPages.
+    const type = normalizeMime(meta.mime)
+    if (isSvgMime(type)) return
     const u = URL.createObjectURL(new Blob([data as unknown as BlobPart], { type }))
     setUrl(u)
     return () => URL.revokeObjectURL(u)
-  }, [data, kind, drawPages, meta.mime])
+  }, [data, kind, meta.mime])
+
+  const svgDoc = useMemo(
+    () => (kind === 'svg' && text !== null ? inertSvgDocument(text) : null),
+    [kind, text]
+  )
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -125,7 +130,18 @@ export function PreviewModal({
     body = <HtmlPreview source={text} name={meta.name} />
   } else if (kind === 'markdown' && text !== null) {
     body = <MarkdownPreview source={text} name={meta.name} />
-  } else if (drawPages) {
+  } else if (kind === 'svg' && svgDoc !== null) {
+    body = (
+      <iframe
+        className="preview-svg"
+        title={meta.name}
+        sandbox=""
+        srcDoc={svgDoc}
+        referrerPolicy="no-referrer"
+        {...{ csp: SVG_PREVIEW_CSP }}
+      />
+    )
+  } else if (kind === 'pdf') {
     body = <PdfPages data={data} name={meta.name} />
   } else if (kind === 'none' || !url) {
     body = <p className="preview-note">{t('preview.unsupportedShort')}</p>
@@ -144,7 +160,7 @@ export function PreviewModal({
       </audio>
     )
   } else {
-    body = <iframe className="preview-pdf" src={url} title={meta.name} />
+    body = <p className="preview-note">{t('preview.unsupportedShort')}</p>
   }
 
   const root = meta.rootHashes[0] ?? ''
