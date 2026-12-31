@@ -7,6 +7,7 @@ import { TOOLS, runTool, describe } from './tools'
 import { SYSTEM_PROMPT } from './prompt'
 
 export interface Step {
+  id: string
   name: string
   label: string
   done: boolean
@@ -98,7 +99,12 @@ export async function runTurn(
       } catch {
         // leave empty: the tool reports what's missing
       }
-      const step: Step = { name: call.function.name, label: describe(call.function.name, args), done: false }
+      const step: Step = {
+        id: `${round}:${call.id || steps.length}`,
+        name: call.function.name,
+        label: describe(call.function.name, args),
+        done: false,
+      }
       steps.push(step)
       return { call, args, step }
     })

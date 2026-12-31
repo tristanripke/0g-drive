@@ -16,7 +16,12 @@ export interface DriveStatus {
   view: 'drive' | 'trash'
   uploading: boolean
   lowBalance: boolean
+  /** storage account is stopped (uploads paused) */
+  stopped?: boolean
 }
+
+export type Theme = 'dark' | 'light'
+export type LayoutMode = 'desk' | 'phone'
 
 export const SHOW_TARGETS = [
   'connect',
@@ -54,29 +59,107 @@ function allowed(origin: string): boolean {
   })
 }
 
-const requested = new URLSearchParams(location.search).get('parent')
+const params = new URLSearchParams(location.search)
+const requested = params.get('parent')
 /** the drive's origin, if we are embedded by an allowed one */
 export const parentOrigin: string | null =
   window.parent !== window && requested && allowed(requested) ? requested : null
+
+export function initialTheme(): Theme {
+  const fromQuery = params.get('theme')
+  if (fromQuery === 'light' || fromQuery === 'dark') return fromQuery
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+}
+
+export function initialLayout(): LayoutMode {
+  const fromQuery = params.get('layout')
+  if (fromQuery === 'phone' || fromQuery === 'desk') return fromQuery
+  return window.matchMedia('(pointer: coarse)').matches ? 'phone' : 'desk'
+}
+
+/** language passed by the drive in the iframe query string, if any */
+export function initialLang(): string | null {
+  return params.get('lang')
+}
+
+const themeListeners = new Set<(theme: Theme) => void>()
+const layoutListeners = new Set<(layout: LayoutMode) => void>()
+const langListeners = new Set<(lang: string) => void>()
+const focusListeners = new Set<() => void>()
+
+export function subscribeTheme(fn: (theme: Theme) => void): () => void {
+  themeListeners.add(fn)
+  return () => themeListeners.delete(fn)
+}
+
+export function subscribeLayout(fn: (layout: LayoutMode) => void): () => void {
+  layoutListeners.add(fn)
+  return () => layoutListeners.delete(fn)
+}
+
+export function subscribeLang(fn: (lang: string) => void): () => void {
+  langListeners.add(fn)
+  return () => langListeners.delete(fn)
+}
+
+// The drive can ask for the focus before the app has subscribed (its effects
+// run after the frame's load event), so a request with no listener waits here.
+let focusPending = false
+
+export function subscribeFocus(fn: () => void): () => void {
+  focusListeners.add(fn)
+  if (focusPending) {
+    focusPending = false
+    fn()
+  }
+  return () => focusListeners.delete(fn)
+}
 
 let seq = 0
 const pending = new Map<number, (v: unknown) => void>()
 
 window.addEventListener('message', (e) => {
   if (!parentOrigin || e.source !== window.parent || e.origin !== parentOrigin) return
-  const m = e.data as { type?: string; id?: number; result?: unknown }
+  const m = e.data as {
+    type?: string
+    id?: number
+    result?: unknown
+    theme?: unknown
+    phone?: unknown
+    lang?: unknown
+  }
   if (m?.type === '0ga:reply' && typeof m.id === 'number') {
     pending.get(m.id)?.(m.result)
     pending.delete(m.id)
+  } else if (m?.type === '0ga:theme' && (m.theme === 'dark' || m.theme === 'light')) {
+    themeListeners.forEach((fn) => {
+      fn(m.theme as Theme)
+    })
+  } else if (m?.type === '0ga:layout' && typeof m.phone === 'boolean') {
+    layoutListeners.forEach((fn) => {
+      fn(m.phone ? 'phone' : 'desk')
+    })
+  } else if (m?.type === '0ga:lang' && typeof m.lang === 'string') {
+    langListeners.forEach((fn) => {
+      fn(m.lang as string)
+    })
+  } else if (m?.type === '0ga:focus') {
+    if (focusListeners.size === 0) focusPending = true
+    else {
+      focusListeners.forEach((fn) => {
+        fn()
+      })
+    }
   }
 })
 
 function ask<T>(type: string, payload: object = {}): Promise<T | null> {
-  if (!parentOrigin) return Promise.resolve(null)
+  const origin = parentOrigin
+  if (!origin) return Promise.resolve(null)
   const id = ++seq
   return new Promise((resolve) => {
     pending.set(id, resolve as (v: unknown) => void)
-    window.parent.postMessage({ type, id, ...payload }, parentOrigin!)
+    window.parent.postMessage({ type, id, ...payload }, origin)
     setTimeout(() => {
       if (pending.delete(id)) resolve(null)
     }, 3000)
@@ -87,4 +170,13 @@ export const getDriveStatus = () => ask<DriveStatus>('0ga:status')
 export const showInDrive = (target: ShowTarget) => ask<{ shown: boolean; reason?: string }>('0ga:show', { target })
 export const closePanel = () => {
   if (parentOrigin) window.parent.postMessage({ type: '0ga:close' }, parentOrigin)
+}
+export type SheetDragPhase = 'start' | 'move' | 'end' | 'cancel'
+/** forward header swipe-down-to-close gestures from the isolated frame to the parent tray */
+export const sendSheetDrag = (phase: SheetDragPhase, dy: number, t: number) => {
+  if (parentOrigin) window.parent.postMessage({ type: '0ga:drag', phase, dy, t }, parentOrigin)
+}
+/** tell the drive whether a turn is running or finished (used by the phone peek pill) */
+export const notifyState = (state: 'idle' | 'working' | 'ready') => {
+  if (parentOrigin) window.parent.postMessage({ type: '0ga:state', state }, parentOrigin)
 }

@@ -1,6 +1,7 @@
 // 0G Router (pc.0g.ai) client: OpenAI-compatible chat completions, called
 // straight from the browser with the user's own API key. Requests are pinned
 // to TEE providers (private trust mode).
+import { t } from './i18n'
 
 export const ROUTER = 'https://router-api.0g.ai/v1'
 export const MODEL = 'glm-5.3'
@@ -33,13 +34,14 @@ export class RouterError extends Error {
 }
 
 function explain(status: number, code: string | undefined, message: string): string {
-  if (status === 402 || code === 'insufficient_balance') return 'Your 0G Private Computer balance is empty. Deposit 0G at pc.0g.ai, then ask again.'
-  if (status === 429) return 'Too many requests right now — wait a moment and ask again.'
-  if (code === 'no_provider_for_trust_mode') return 'No private (TEE) provider is serving the model right now. Try again in a few minutes.'
-  if (status === 401 || status === 403)
-    return `The API key was refused${message ? ` (${message})` : ''}. Check it, or create a new one at pc.0g.ai.`
-  if (status >= 500) return `The 0G Router had a problem (${status}). Try again in a moment.`
-  return message || `Request failed (${status})`
+  if (status === 402 || code === 'insufficient_balance') return t('router.emptyBalance')
+  if (status === 429) return t('router.rateLimited')
+  if (code === 'no_provider_for_trust_mode') return t('router.noPrivateProvider')
+  if (status === 401 || status === 403) {
+    return message ? t('router.keyRejectedWithMessage', { message }) : t('router.keyRejected')
+  }
+  if (status >= 500) return t('router.serverError', { status })
+  return message || t('router.requestFailed', { status })
 }
 
 /** fetch, with a network-level refusal (offline, or CORS: the Router only
@@ -49,10 +51,7 @@ async function post(body: unknown, key: string, signal?: AbortSignal): Promise<R
     return await fetch(`${ROUTER}/chat/completions`, { method: 'POST', headers: headers(key), body: JSON.stringify(body), signal })
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e
-    throw new RouterError(
-      `Couldn’t reach the 0G Router. Check your connection; if it persists, this site (${location.origin}) may not be allowed to call it directly.`,
-      0
-    )
+    throw new RouterError(t('router.unreachable', { origin: location.origin }), 0)
   }
 }
 
@@ -129,7 +128,7 @@ export async function complete(
 ): Promise<Completion> {
   const r = await post({ model: MODEL, stream: true, stream_options: { include_usage: true }, temperature: 0.3, ...body }, key, signal)
   if (!r.ok) await fail(r)
-  if (!r.body) throw new RouterError('Empty response', r.status)
+  if (!r.body) throw new RouterError(t('router.noResponse'), r.status)
 
   let content = ''
   const calls: ToolCall[] = []
@@ -142,20 +141,32 @@ export async function complete(
     const { value, done } = await reader.read()
     if (done) break
     buf += value
-    let nl: number
-    while ((nl = buf.indexOf('\n')) >= 0) {
+    let nl = buf.indexOf('\n')
+    while (nl >= 0) {
       const line = buf.slice(0, nl).trim()
       buf = buf.slice(nl + 1)
+      nl = buf.indexOf('\n')
       if (!line.startsWith('data:')) continue
       const data = line.slice(5).trim()
       if (data === '[DONE]') continue
-      let j
+      let j: {
+        error?: { code?: string; message?: string }
+        usage?: Usage
+        choices?: {
+          finish_reason?: string
+          delta?: {
+            reasoning_content?: string
+            content?: string
+            tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[]
+          }
+        }[]
+      }
       try {
         j = JSON.parse(data)
       } catch {
         continue
       }
-      if (j.error) throw new RouterError(explain(500, j.error.code, j.error.message), 500, j.error.code)
+      if (j.error) throw new RouterError(explain(500, j.error.code, j.error.message ?? ''), 500, j.error.code)
       if (j.usage) usage = j.usage
       const choice = j.choices?.[0]
       if (!choice) continue
