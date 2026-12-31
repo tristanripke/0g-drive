@@ -63,7 +63,7 @@ function textModel(): Promise<FeatureExtractionPipeline> {
   return textPipe
 }
 
-async function embedTexts(texts: string[]): Promise<Float32Array[]> {
+export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
   const pipe = await textModel()
   const out = await pipe(texts, { pooling: 'mean', normalize: true })
   const dim = out.dims[out.dims.length - 1]

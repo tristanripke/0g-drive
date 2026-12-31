@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { closeOnBackdrop } from './backdrop'
+import { useI18n } from './i18n'
 import { Icon } from './icons'
+import { useModalLayer } from './useModalLayer'
+import { useSheetDrag } from './useSheetDrag'
 
-import { t } from './i18n'
 /**
- * The drive's own confirm and prompt boxes, in place of window.confirm and
- * window.prompt (which the browser draws in its own style). One question at
- * a time; <AskDialog /> is mounted once, in main.tsx.
+ * Promise-based confirmation and text-prompt dialog (replaces window.confirm/prompt).
  */
-
 interface Question {
   id: number
   title: string
@@ -32,7 +31,11 @@ interface Question {
 
 let current: Question | null = null
 const listeners = new Set<() => void>()
-const emit = () => listeners.forEach((l) => l())
+const emit = () => {
+  listeners.forEach((l) => {
+    l()
+  })
+}
 
 let asked = 0
 function ask(q: Omit<Question, 'resolve' | 'id'>): Promise<string | null> {
@@ -76,63 +79,111 @@ export function AskDialog() {
 }
 
 function AskBox({ q }: { q: Question }) {
+  const { t } = useI18n()
   const [value, setValue] = useState(q.input?.value ?? '')
   const [touched, setTouched] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const actionRef = useRef<HTMLButtonElement>(null)
 
-  // a prompt starts on its field (autoFocus); a confirm on its action, or
+  // a prompt starts on its field; a confirm on its action, or
   // on Cancel when the action can't be undone, so Enter there cancels
-  useEffect(() => {
-    if (!q.input) (q.danger ? cancelRef : actionRef).current?.focus()
-  }, [q])
+  useModalLayer(formRef, {
+    active: true,
+    initialFocus: () => (q.input ? inputRef.current : q.danger ? cancelRef.current : actionRef.current),
+  })
 
   const answer = value.trim()
-  const problem = q.input ? (answer === '' ? 'Required.' : q.input.check?.(answer) ?? null) : null
+  const problem = q.input ? (answer === '' ? t('common.required') : q.input.check?.(answer) ?? null) : null
+  const visibleError = problem && (touched || answer !== '') ? problem : null
+  const errorId = `ask-error-${q.id}`
   const cancel = () => q.resolve(null)
+  useSheetDrag(formRef, { onClose: cancel })
+  const body = (
+    <>
+      <div className="sheet-grab" aria-hidden="true" />
+      <h2>{q.title}</h2>
+      {q.message && <p className="ask-message">{q.message}</p>}
+      {q.input && (
+        <div className="form-field">
+          <label className="form-field-label" htmlFor={`ask-input-${q.id}`}>
+            {q.input.label}
+          </label>
+          <input
+            ref={inputRef}
+            id={`ask-input-${q.id}`}
+            className="key-input wide item-text"
+            value={value}
+            placeholder={q.input.placeholder}
+            inputMode={q.input.inputMode}
+            aria-invalid={visibleError ? 'true' : undefined}
+            aria-describedby={visibleError ? errorId : undefined}
+            onChange={(e) => setValue(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <div className="inline-error">
+            {visibleError && (
+              <p className="error-text" id={errorId} role="alert">
+                <Icon name="alert" />
+                {visibleError}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="modal-actions">
+        <button className="btn" type="button" ref={cancelRef} onClick={cancel}>
+          {q.cancel ?? t('common.cancel')}
+        </button>
+        <button
+          className={`btn ${q.danger ? 'danger-solid' : 'primary'}`}
+          type="submit"
+          ref={actionRef}
+          disabled={Boolean(q.input && problem !== null)}
+        >
+          {q.action}
+        </button>
+      </div>
+    </>
+  )
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (!q.input) return q.resolve('')
+    setTouched(true)
+    if (!problem) q.resolve(answer)
+  }
   return (
     <div className="modal-backdrop" {...closeOnBackdrop(cancel)}>
-      <form
-        className="modal ask-modal"
-        role={q.input ? 'dialog' : 'alertdialog'}
-        aria-label={q.title}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === 'Escape' && cancel()}
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!q.input) return q.resolve('')
-          setTouched(true)
-          if (!problem) q.resolve(answer)
-        }}
-      >
-        <h2>{q.title}</h2>
-        {q.message && <p className="ask-message">{q.message}</p>}
-        {q.input && (
-          <>
-            <input
-              className="key-input wide"
-              aria-label={q.input.label}
-              value={value}
-              placeholder={q.input.placeholder}
-              inputMode={q.input.inputMode}
-              onChange={(e) => setValue(e.target.value)}
-              onFocus={(e) => e.target.select()}
-              autoFocus
-              spellCheck={false}
-              autoComplete="off"
-            />
-            {problem && (touched || answer !== '') && <p className="error-text"><Icon name="alert" />{problem}</p>}
-          </>
-        )}
-        <div className="modal-actions">
-          <button className="btn" type="button" ref={cancelRef} onClick={cancel}>
-            {q.cancel ?? t("common.cancel")}
-          </button>
-          <button className={`btn ${q.danger ? 'danger-solid' : 'primary'}`} type="submit" ref={actionRef}>
-            {q.action}
-          </button>
-        </div>
-      </form>
+      {q.input ? (
+        <form
+          ref={formRef}
+          className="modal ask-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={q.title}
+          tabIndex={-1}
+          onKeyDown={(e) => e.key === 'Escape' && cancel()}
+          onSubmit={onSubmit}
+        >
+          {body}
+        </form>
+      ) : (
+        <form
+          ref={formRef}
+          className="modal ask-modal"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={q.title}
+          tabIndex={-1}
+          onKeyDown={(e) => e.key === 'Escape' && cancel()}
+          onSubmit={onSubmit}
+        >
+          {body}
+        </form>
+      )}
     </div>
   )
 }

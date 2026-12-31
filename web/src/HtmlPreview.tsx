@@ -36,7 +36,7 @@ export function inertHtml(source: string): string {
   csp.setAttribute('http-equiv', 'Content-Security-Policy')
   csp.setAttribute('content', HTML_PREVIEW_CSP)
   doc.head.prepend(csp)
-  return '<!doctype html>\n' + doc.documentElement.outerHTML
+  return `<!doctype html>\n${doc.documentElement.outerHTML}`
 }
 
 export function HtmlPreview({ source, name }: { source: string; name: string }) {
@@ -46,10 +46,10 @@ export function HtmlPreview({ source, name }: { source: string; name: string }) 
   return (
     <div className="html-preview">
       <div className="layout-toggle html-mode" role="group" aria-label={t('preview.html.show')}>
-        <button className={mode === 'page' ? 'active' : ''} aria-pressed={mode === 'page'} onClick={() => setMode('page')}>
+        <button type="button" className={mode === 'page' ? 'active' : ''} aria-pressed={mode === 'page'} onClick={() => setMode('page')}>
           {t('preview.html.page')}
         </button>
-        <button className={mode === 'source' ? 'active' : ''} aria-pressed={mode === 'source'} onClick={() => setMode('source')}>
+        <button type="button" className={mode === 'source' ? 'active' : ''} aria-pressed={mode === 'source'} onClick={() => setMode('source')}>
           {t('preview.html.source')}
         </button>
       </div>

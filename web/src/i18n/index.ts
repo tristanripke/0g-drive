@@ -81,6 +81,36 @@ function resolveInitialLanguage(): LocaleCode {
 let currentLanguage: LocaleCode = resolveInitialLanguage()
 const listeners = new Set<() => void>()
 
+const DEFAULT_TIME_OPTIONS: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }
+
+interface LocaleFormatters {
+  plural: Intl.PluralRules
+  number: Intl.NumberFormat
+  number1: Intl.NumberFormat
+  number2: Intl.NumberFormat
+  currencyUsd: Intl.NumberFormat
+  date: Intl.DateTimeFormat
+  time: Intl.DateTimeFormat
+  customNumber: Map<string, Intl.NumberFormat>
+  customDate: Map<string, Intl.DateTimeFormat>
+}
+
+function makeFormatters(lang: LocaleCode): LocaleFormatters {
+  return {
+    plural: new Intl.PluralRules(lang),
+    number: new Intl.NumberFormat(lang),
+    number1: new Intl.NumberFormat(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+    number2: new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    currencyUsd: new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD' }),
+    date: new Intl.DateTimeFormat(lang),
+    time: new Intl.DateTimeFormat(lang, DEFAULT_TIME_OPTIONS),
+    customNumber: new Map(),
+    customDate: new Map(),
+  }
+}
+
+let formatters = makeFormatters(currentLanguage)
+
 function syncDocumentLang(code: LocaleCode): void {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = code
@@ -104,8 +134,11 @@ export function setLanguage(code: LocaleCode): void {
   }
   if (currentLanguage === code) return
   currentLanguage = code
+  formatters = makeFormatters(code)
   syncDocumentLang(code)
-  listeners.forEach((fn) => fn())
+  listeners.forEach((fn) => {
+    fn()
+  })
 }
 
 export function subscribeLanguage(listener: () => void): () => void {
@@ -139,7 +172,7 @@ function formatTemplate(template: string, params?: MessageParams): string {
     const match = /^\{([a-zA-Z0-9_]+)\}$/.exec(part)
     if (match) {
       const key = match[1]
-      result += params && Object.prototype.hasOwnProperty.call(params, key) ? String(params[key]) : part
+      result += params && Object.hasOwn(params, key) ? String(params[key]) : part
     } else {
       literalChars += part.length
       result += PSEUDO_ACTIVE ? accentSegment(part) : part
@@ -157,7 +190,7 @@ export function t(key: PlainMessageKey, params?: MessageParams): string {
 export function tp(key: PluralMessageKey, count: number, params?: MessageParams): string {
   const catalog = CATALOGS[currentLanguage] ?? en
   const entry = catalog[key] as PluralEntry
-  const category = new Intl.PluralRules(currentLanguage).select(count)
+  const category = formatters.plural.select(count)
   const template = entry[category] ?? entry.other
   return formatTemplate(template, { count: formatNumber(count), ...params })
 }
@@ -215,43 +248,58 @@ export function renderPluralWithSlots(
 }
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
-  return new Intl.NumberFormat(currentLanguage, options).format(value)
+  if (!options) return formatters.number.format(value)
+  const key = JSON.stringify(options)
+  let fmt = formatters.customNumber.get(key)
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(currentLanguage, options)
+    formatters.customNumber.set(key, fmt)
+  }
+  return fmt.format(value)
 }
 
 export function formatCurrency(amountUsd: number): string {
-  return new Intl.NumberFormat(currentLanguage, { style: 'currency', currency: 'USD' }).format(amountUsd)
+  return formatters.currencyUsd.format(amountUsd)
 }
 
 export function formatDate(ts: number | Date, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(currentLanguage, options).format(ts)
+  if (!options) return formatters.date.format(ts)
+  const key = JSON.stringify(options)
+  let fmt = formatters.customDate.get(key)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(currentLanguage, options)
+    formatters.customDate.set(key, fmt)
+  }
+  return fmt.format(ts)
 }
 
 export function formatTime(
   ts: number | Date,
-  options: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }
+  options?: Intl.DateTimeFormatOptions
 ): string {
-  return new Intl.DateTimeFormat(currentLanguage, options).format(ts)
+  if (!options) return formatters.time.format(ts)
+  return formatDate(ts, options)
 }
 
 export function formatDateTime(ts: number | Date, options?: Intl.DateTimeFormatOptions): string {
-  if (options) return new Intl.DateTimeFormat(currentLanguage, options).format(ts)
+  if (options) return formatDate(ts, options)
   return t('format.dateTime', { date: formatDate(ts), time: formatTime(ts) })
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return t('units.bytes', { value: formatNumber(bytes) })
+  if (bytes < 1024) return t('units.bytes', { value: formatters.number.format(bytes) })
   if (bytes < 1024 * 1024) {
     return t('units.kilobytes', {
-      value: formatNumber(bytes / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+      value: formatters.number1.format(bytes / 1024),
     })
   }
   if (bytes < 1024 * 1024 * 1024) {
     return t('units.megabytes', {
-      value: formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+      value: formatters.number1.format(bytes / (1024 * 1024)),
     })
   }
   return t('units.gigabytes', {
-    value: formatNumber(bytes / (1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    value: formatters.number2.format(bytes / (1024 * 1024 * 1024)),
   })
 }
 
@@ -285,21 +333,45 @@ export function categoryLabel(id: string, fallback: string): string {
   return key ? t(key) : fallback
 }
 
+const i18nCache = new Map<
+  LocaleCode,
+  {
+    lang: LocaleCode
+    setLanguage: typeof setLanguage
+    locales: typeof SUPPORTED_LOCALES
+    t: typeof t
+    tp: typeof tp
+    renderWithSlots: typeof renderWithSlots
+    renderPluralWithSlots: typeof renderPluralWithSlots
+    formatNumber: typeof formatNumber
+    formatCurrency: typeof formatCurrency
+    formatDate: typeof formatDate
+    formatTime: typeof formatTime
+    formatDateTime: typeof formatDateTime
+    formatBytes: typeof formatBytes
+  }
+>()
+
 export function useI18n() {
   const lang = useSyncExternalStore(subscribeLanguage, getLanguage, getLanguage)
-  return {
-    lang,
-    setLanguage,
-    locales: SUPPORTED_LOCALES,
-    t,
-    tp,
-    renderWithSlots,
-    renderPluralWithSlots,
-    formatNumber,
-    formatCurrency,
-    formatDate,
-    formatTime,
-    formatDateTime,
-    formatBytes,
+  let cached = i18nCache.get(lang)
+  if (!cached) {
+    cached = {
+      lang,
+      setLanguage,
+      locales: SUPPORTED_LOCALES,
+      t,
+      tp,
+      renderWithSlots,
+      renderPluralWithSlots,
+      formatNumber,
+      formatCurrency,
+      formatDate,
+      formatTime,
+      formatDateTime,
+      formatBytes,
+    }
+    i18nCache.set(lang, cached)
   }
+  return cached
 }

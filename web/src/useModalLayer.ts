@@ -3,11 +3,12 @@
 // is inert, so neither Tab nor a screen reader reaches the page behind it. The focus moves in,
 // Tab stays in, and on close the focus goes back (useDialogFocus).
 
-import { useEffect, type RefObject } from 'react'
+import { useLayoutEffect, type RefObject } from 'react'
 import { useDialogFocus } from './useDialogFocus'
 
 // what stays usable beside a layer: dim layers that close it on a press, and live regions
-const KEEP = '.assist-scrim, .assist-peek, .nav-backdrop, .modal-backdrop, .sheet-backdrop, .toast-stack, .sr-only'
+const KEEP =
+  '.assist-scrim, .assist-peek, .suggest-scrim, .nav-backdrop, .modal-backdrop, .sheet-backdrop, .action-menu-backdrop, .toast-stack, .sr-only'
 
 export function useModalLayer(
   ref: RefObject<HTMLElement | null>,
@@ -20,7 +21,7 @@ export function useModalLayer(
   const { active } = options
 
   // declared before useDialogFocus, so the page is usable again before the focus goes back to it
-  useEffect(() => {
+  useLayoutEffect(() => {
     const layer = ref.current
     if (!active || !layer) return
     const marked: HTMLElement[] = []

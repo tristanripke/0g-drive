@@ -1,0 +1,1200 @@
+/*
+ * Layout stylesheet: app shell, header, sidebar, navigation, folder tree,
+ * workspace panes, action bar, breadcrumb, layout toggle, and responsive layout tiers.
+ */
+
+.app {
+  max-width: 1160px;
+  margin: 0 auto;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 40px;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 0;
+  padding-block: calc(var(--frame-pad-block) + env(safe-area-inset-top)) var(--frame-pad-block);
+  gap: var(--gap-wide);
+  flex-wrap: nowrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.logo-mark {
+  height: 28px;
+  width: auto;
+  /* keeps its shape: the header's right side gives way first */
+  flex: none;
+  color: var(--logo);
+  display: block;
+}
+.brand-name {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: var(--brand-tracking);
+}
+.main {
+  flex: 1;
+  min-height: 0;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.sidebar {
+  position: sticky;
+  top: 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-tight);
+  --scroll-track-end: var(--card-radius);
+}
+.nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--scrim);
+}
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--places-gap);
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--nav-gap);
+  width: 100%;
+  min-height: var(--places-item-h);
+  background: none;
+  border: none;
+  color: var(--nav-text);
+  font-size: var(--nav-fs);
+  padding: var(--nav-pad);
+  border-radius: var(--nav-radius);
+  cursor: pointer;
+  text-align: start;
+}
+.nav-item:hover {
+  background: var(--nav-bg-hover);
+  color: var(--nav-text-hover);
+}
+.nav-item.active {
+  background: var(--nav-bg-active);
+  color: var(--nav-text-active);
+  font-weight: 500;
+}
+.nav-count {
+  position: relative;
+  margin-left: auto;
+  background: var(--pill-count-bg);
+  border: 1px solid var(--pill-line);
+  color: var(--pill-text);
+  border-radius: var(--pill-radius);
+  font-size: var(--pill-fs);
+  padding: var(--pill-count-pad);
+}
+.tree-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-inline-start: var(--tree-indent);
+  gap: var(--gap);
+  border-radius: var(--tree-radius);
+}
+/* rows nested past the indent cap: one thin bar per extra level */
+.tree-deep {
+  display: inline-flex;
+  gap: 2px;
+  align-self: stretch;
+  padding: 4px 0;
+  flex: none;
+}
+.tree-deep i {
+  width: 1px;
+  background: var(--border);
+}
+/* a chain of single-subfolder folders on one row: every name stays clickable */
+.tree-chain {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+}
+.tree-chain .tree-folder-ico {
+  margin: 0 4px;
+}
+.tree-chain .tree-seg {
+  flex: 0 1 auto;
+  min-width: 3em;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.tree-seg.here {
+  color: var(--accent);
+  font-weight: 500;
+}
+.tree-row.selected .tree-seg:not(.here) {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+.tree-more {
+  flex: none;
+  background: none;
+  border: none;
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  letter-spacing: 1px;
+  padding: 4px 4px;
+  cursor: pointer;
+}
+.tree-more:hover {
+  color: var(--accent);
+  background: var(--panel-2);
+}
+.tree-sep {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  flex: none;
+}
+/* actions take room only on the row you point at (VS Code's way), so other names keep the full width */
+.tree-acts {
+  position: absolute;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  flex: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.tree-row:has(:focus-visible) .tree-acts,
+.tree-acts:focus-within {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+}
+.tree-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  background: none;
+  border: none;
+  border-radius: var(--r-pill);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  width: var(--tree-caret-size);
+  height: var(--tree-caret-size);
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+.tree-caret.spacer {
+  cursor: default;
+}
+.tree-chevron {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--dur-turn);
+}
+.tree-chevron.open {
+  transform: rotate(90deg);
+}
+.tree-label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tree-label-h);
+  background: none;
+  border: none;
+  border-radius: var(--r-pill);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  padding: 4px 4px;
+  cursor: pointer;
+  text-align: start;
+  min-width: 0;
+}
+.tree-row.selected .tree-label {
+  color: var(--tree-text-selected);
+  font-weight: var(--tree-weight-selected);
+}
+.tree-label:hover {
+  color: var(--text);
+}
+.tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-act {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  padding: 2px 4px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  opacity: 0;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.tree-act svg {
+  width: 13px;
+  height: 13px;
+}
+.tree-row:has(:focus-visible) .tree-act,
+.tree-acts:focus-within .tree-act {
+  opacity: 1;
+}
+.tree-rename:hover,
+.tree-move:hover {
+  color: var(--accent);
+}
+.tree-remove:hover {
+  color: var(--danger);
+}
+.tree-folder-ico {
+  width: var(--tree-folder-icon);
+  height: var(--tree-folder-icon);
+  flex: none;
+  opacity: 0.9;
+}
+.content {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  font-size: var(--fs-md);
+}
+.crumb {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: var(--fs-md);
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+}
+.crumb:hover {
+  background: var(--panel);
+}
+.crumb-sep {
+  color: var(--muted);
+}
+.crumb-more {
+  color: var(--muted);
+  letter-spacing: 1px;
+}
+.layout-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--toggle-pad);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: var(--toggle-pad);
+  background: var(--panel-2);
+}
+.layout-toggle button {
+  background: none;
+  border: none;
+  border-radius: var(--r-pill);
+  min-width: var(--toggle-btn-h);
+  min-height: var(--toggle-btn-h);
+  width: var(--toggle-btn-h);
+  height: var(--toggle-btn-h);
+  padding: 0;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.layout-toggle button:hover {
+  color: var(--text);
+}
+.layout-toggle button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 var(--hairline) var(--seg-line-on);
+}
+.layout-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.nav-toggle {
+  display: none;
+  background: none;
+  border: 1px solid var(--nav-toggle-line);
+  border-radius: var(--r-md);
+  color: var(--text);
+  width: var(--header-toggle);
+  height: var(--header-toggle);
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+.nav-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.nav-fresh {
+  color: var(--accent);
+  font-weight: 500;
+}
+:root {
+  --fab-room: calc(var(--fab-bottom) + var(--fab-height) + var(--float-clear));
+}
+.app.workspace-panes {
+  padding-bottom: calc(var(--frame-pad-block) + env(safe-area-inset-bottom));
+}
+.main:not(.start-stage) {
+  display: flex;
+  flex-direction: column;
+}
+.main > .layout {
+  flex: 1 1 auto;
+  align-items: stretch;
+}
+.workspace-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-wide);
+}
+.workspace-pane > .empty-state {
+  flex: 1 1 auto;
+}
+.search-wrap {
+  display: contents;
+}
+.status-pills {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  flex: none;
+}
+.nav-head,
+.nav-item.narrow-only {
+  display: none;
+}
+.nav-scroll {
+  display: contents;
+}
+.nav-end {
+  display: grid;
+  gap: var(--places-gap);
+  margin-top: var(--gap);
+  padding-top: var(--gap);
+  border-top: var(--hairline) solid var(--places-rule);
+}
+.tree-row:hover {
+  background: var(--tree-bg-hover);
+}
+.tree-row:hover .tree-label {
+  color: var(--tree-text-hover);
+}
+.tree-row.selected,
+.tree-row.selected:hover {
+  background: var(--tree-bg-selected);
+}
+:root[data-theme='light'] :is(.nav-item.active, .tree-row.selected) {
+  box-shadow: inset 0 0 0 var(--hairline) var(--selected-line);
+}
+:root[data-theme='light'] .tree-row.selected:has(> .tree-label:focus-visible) {
+  box-shadow: none;
+}
+.tree-row.tree-depth-0 {
+  margin-inline-start: var(--tree-indent);
+}
+.tree-row.tree-depth-1 {
+  margin-inline-start: calc(var(--tree-indent) + var(--tree-depth-step));
+}
+.tree-row.tree-depth-2 {
+  margin-inline-start: calc(var(--tree-indent) + var(--tree-depth-step) * 2);
+}
+.tree-row.tree-depth-3 {
+  margin-inline-start: calc(var(--tree-indent) + var(--tree-depth-step) * 3);
+}
+.tree-row.tree-depth-4 {
+  margin-inline-start: calc(var(--tree-indent) + var(--tree-depth-step) * 4);
+}
+.action-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-group);
+  flex-wrap: wrap;
+  min-height: var(--bar-h);
+}
+/* the breadcrumb takes the room the other controls leave, so the bar keeps one row */
+.action-bar .breadcrumb {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  flex-wrap: nowrap;
+  display: flex;
+  align-items: center;
+}
+.action-bar .crumb {
+  line-height: inherit;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  max-width: var(--crumb-max);
+  min-height: var(--crumb-h);
+}
+.action-bar .crumb[aria-current='page'] {
+  flex: 0 1 auto;
+  max-width: none;
+}
+.action-bar .crumb-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.action-bar .crumb-sep {
+  flex: none;
+}
+.action-bar .crumb-far,
+.action-bar .crumb-near {
+  display: contents;
+}
+.action-bar .crumb-more {
+  display: none;
+}
+.action-bar .crumb-more-btn {
+  flex: none;
+  justify-content: center;
+  min-width: var(--crumb-h);
+}
+.action-bar .crumb-more-btn .ico {
+  width: var(--menu-icon);
+  height: var(--menu-icon);
+}
+.nav-place {
+  color: var(--bar-place);
+  font-size: var(--bar-place-fs);
+}
+.view-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  margin-inline-start: auto;
+}
+.view-actions:empty {
+  display: none;
+}
+.view-actions .btn .ico {
+  flex: none;
+}
+.standalone-view {
+  position: relative;
+  min-height: 100svh;
+  padding-bottom: 0;
+}
+.standalone-view > .header,
+.standalone-view > .start-stage {
+  position: relative;
+  z-index: 2;
+}
+.start-stage {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(var(--gap-section), 1fr) auto minmax(var(--gap-section), 1fr);
+  place-items: center;
+}
+.standalone-view:has(> .start-stage.steps) {
+  padding-bottom: 0;
+}
+.start-stage.steps {
+  grid-template-rows: minmax(var(--gap-section), 1fr) auto minmax(var(--gap-section), 1fr);
+}
+/* the floating parts cover the list, but while one shows the list ends with room for their
+   measured reach (useFloatReach), so its last row scrolls clear of them. The same room is scroll
+   padding: a control that Tab reaches scrolls clear of them too, in the pane on a computer and in
+   the window on a phone. */
+.floating-chrome .workspace-pane {
+  --float-room: calc(var(--float-reach) + var(--float-room-gap) - var(--frame-pad-block) - var(--pane-end-line));
+  padding-bottom: var(--float-room);
+  scroll-padding-block-end: var(--float-room);
+}
+:root.has-floating-chrome {
+  scroll-padding-block-end: calc(var(--float-reach) + var(--float-room-gap));
+}
+.action-bar .crumb.is-drop-target,
+.action-bar .crumb.is-drop-target:hover {
+  background: var(--drop-target-bg);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 var(--hairline) var(--drop-target-line);
+}
+.sidebar .nav-item.is-drop-target,
+.sidebar .nav-item.is-drop-target:hover {
+  background: var(--drop-target-bg);
+  color: var(--drop-target-text);
+  box-shadow: inset 0 0 0 var(--hairline) var(--drop-target-line);
+}
+.tree-row.is-drop-target,
+.tree-row.is-drop-target:hover {
+  background: var(--drop-target-bg);
+  box-shadow: inset 0 0 0 var(--hairline) var(--drop-target-line);
+}
+.tree-row.is-drop-target .tree-label,
+.tree-row.is-drop-target .tree-caret {
+  color: var(--drop-target-text);
+}
+.tree-chain .tree-seg.is-drop-target,
+.tree-chain .tree-seg.is-drop-target:hover {
+  background: var(--drop-target-bg);
+  color: var(--drop-target-text);
+  box-shadow: inset 0 0 0 var(--hairline) var(--drop-target-line);
+}
+/* sidebar New (desktop and tablet): primary pill, its menu, then an inset rule */
+.nav-new {
+  display: flex;
+  flex-direction: column;
+}
+.new-menu-wrap {
+  position: relative;
+}
+/* the sidebar's own gap adds to the space below the rule */
+.nav-rule {
+  margin: var(--new-rule-space) var(--new-rule-inset) calc(var(--new-rule-space) - var(--gap-tight));
+  border: 0;
+  border-top: var(--hairline) solid var(--places-rule);
+}
+/* My drive and its tree toggle read as one row: the toggle sits on the row's own pill */
+.drive-nav-row {
+  position: relative;
+}
+.drive-nav-row:hover > .nav-item:not(.active) {
+  background: var(--nav-bg-hover);
+  color: var(--nav-text-hover);
+}
+.drive-caret {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--drive-caret-inset);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tree-caret-size);
+  height: var(--tree-caret-size);
+  margin-block: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--nav-text);
+  cursor: pointer;
+}
+.drive-caret:hover {
+  background: var(--drive-caret-bg-hover);
+}
+.drive-nav-row:hover > .drive-caret {
+  color: var(--nav-text-hover);
+}
+.drive-nav-row > .nav-item.active + .drive-caret {
+  color: var(--nav-text-active);
+}
+.drive-nav-row.with-caret > .nav-item {
+  padding-inline-end: calc(var(--tree-caret-size) + var(--drive-caret-inset) * 2);
+}
+
+/* ── Responsive & motion rules ─────────────────────── */
+
+@media (hover: hover) {
+  .tree-row:hover .tree-acts {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .tree-row:hover .tree-act {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .tree-row.selected,
+  .tree-row:has(:focus-visible),
+  .tree-row:has(.tree-acts:focus-within) {
+    flex-wrap: wrap;
+  }
+  .tree-row.selected .tree-acts,
+  .tree-row:has(:focus-visible) .tree-acts,
+  .tree-acts:focus-within {
+    position: static;
+    display: flex;
+    opacity: 1;
+    pointer-events: auto;
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .tree-row.selected .tree-act,
+  .tree-row:has(:focus-visible) .tree-act,
+  .tree-acts:focus-within .tree-act {
+    opacity: 1;
+  }
+}
+@media (min-width: 1100px) {
+  .workspace-panes.has-suggestions .main > .layout {
+    grid-template-columns: var(--places-width) minmax(0, 1fr) calc(var(--suggest-w) + var(--suggest-gap) - var(--places-gutter));
+  }
+  .has-suggestions {
+    --side-reach: calc(var(--frame-pad) + var(--suggest-w));
+    --side-cover: calc(var(--suggest-w) + var(--suggest-gap));
+  }
+}
+@media (min-width: 761px) and (max-width: 1099px) {
+  .has-suggestions {
+    --side-reach: calc(var(--frame-pad) + var(--suggest-w));
+    --side-cover: var(--suggest-w);
+    --side-fold-room: var(--suggest-fold-room);
+  }
+}
+@media (min-width: 761px) {
+  .nav-backdrop {
+    display: none;
+  }
+  .action-bar {
+    container: bar / inline-size;
+  }
+  .app.standalone-view.assistant-open > .start-stage {
+    padding-inline-end: max(0px, calc(var(--assist-width) + var(--ask-gap) - var(--frame-pad)));
+  }
+  .app.assistant-open {
+    --side-reach: var(--assist-width);
+    --side-cover: var(--ask-over-card);
+    --side-fold-room: var(--ask-fold-room);
+  }
+  @container not style(--side-fold-room: 0px) {
+    .app:is(.assistant-open, .has-suggestions) .nav-toggle {
+      display: inline-flex;
+    }
+    .app.workspace-panes:is(.assistant-open, .has-suggestions) .main > .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .app:is(.assistant-open, .has-suggestions) .nav-backdrop {
+      display: block;
+    }
+    .app.workspace-panes:is(.assistant-open, .has-suggestions) .layout > .sidebar {
+      position: fixed;
+      inset-block: 0;
+      inset-inline-start: 0;
+      z-index: var(--z-sidebar);
+      align-self: stretch;
+      inline-size: calc(var(--places-width) + var(--frame-pad) * 2);
+      max-height: none;
+      padding: var(--frame-pad-block) var(--frame-pad);
+      border: var(--hairline) solid var(--places-rule);
+      border-inline-start: 0;
+      border-radius: 0 var(--card-radius) var(--card-radius) 0;
+      background: var(--bg);
+      box-shadow: var(--shadow);
+    }
+    .app.workspace-panes:is(.assistant-open, .has-suggestions) .layout > .sidebar:not(.open) {
+      display: none;
+    }
+    .app:is(.assistant-open, .has-suggestions) .nav-head {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: var(--gap);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .app:is(.assistant-open, .has-suggestions) .sidebar.open.nav-moving {
+        animation: nav-in var(--places-motion) var(--ease-out);
+      }
+      .app:is(.assistant-open, .has-suggestions) .nav-backdrop.nav-moving {
+        animation: fade-in var(--places-motion) var(--ease-out);
+      }
+    }
+  }
+  html.viewport-locked {
+    scrollbar-gutter: auto;
+  }
+  .main > .layout {
+    grid-template-columns: var(--places-width) minmax(0, 1fr);
+    gap: var(--places-gutter);
+  }
+  .layout > .sidebar {
+    align-self: start;
+  }
+  .header {
+    display: grid;
+    grid-template-columns: var(--places-width) minmax(0, 1fr) auto;
+    grid-template-rows: minmax(var(--header-search-h), auto);
+    column-gap: var(--places-gutter);
+  }
+  .header > .status-pills {
+    grid-column: 3;
+  }
+  .app:is(.workspace-panes, .standalone-view) {
+    max-width: none;
+    height: 100svh;
+    padding-inline: var(--frame-pad);
+    overflow: hidden;
+  }
+  .app.standalone-view .start-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .app.workspace-panes .main {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .app.workspace-panes .main > .layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .app.workspace-panes .sidebar {
+    --nav-bg-hover: var(--page-hover);
+    --tree-bg-hover: var(--page-hover);
+    --drive-caret-bg-hover: var(--page-hover-nested);
+    position: static;
+    top: auto;
+    max-height: 100%;
+    padding: var(--places-pad-y) var(--places-pad-x);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .app.workspace-panes .sidebar > .nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 0;
+  }
+  .app.workspace-panes .nav-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: var(--places-gap);
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-inline: calc(var(--nav-scroll-room) * -1) calc(var(--places-scroll-reach) * -1);
+    padding: 0 var(--places-scroll-reach) var(--nav-scroll-pad-bottom) var(--nav-scroll-room);
+  }
+  .app.workspace-panes .nav-new + .nav > .nav-scroll {
+    padding-top: var(--nav-scroll-pad-top);
+  }
+  .app.workspace-panes .nav-scroll :is(.nav-item, .tree-label, .tree-caret, .tree-act):focus-visible {
+    outline-offset: calc(var(--focus-width) * -1);
+  }
+  .app.workspace-panes .nav-rule {
+    margin-bottom: 0;
+  }
+  .app.workspace-panes .nav-end {
+    position: relative;
+    flex: none;
+    margin-top: 0;
+    padding-top: var(--new-rule-space);
+    border-top: 0;
+  }
+  .app.workspace-panes .nav-end::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline: var(--new-rule-inset);
+    border-top: var(--hairline) solid var(--places-rule);
+  }
+  .app.workspace-panes {
+    --toasts-bottom: var(--main-card-float-bottom);
+    --pane-end-line: var(--hairline);
+  }
+  .app.workspace-panes .content {
+    --row-bg-hover: var(--main-card-row-hover);
+    --drop-bg: var(--main-card-bg);
+    --tile-bg: var(--main-card-tile-bg);
+    --tile-bg-hover: var(--main-card-tile-hover);
+    --tile-bg-selected: var(--main-card-tile-selected);
+    --tile-media-bg: transparent;
+    --tile-line: transparent;
+    --tile-line-hover: transparent;
+    min-height: 0;
+    container: content / inline-size;
+    anchor-name: --files-pane;
+    padding: var(--main-card-pad);
+    border: var(--hairline) solid var(--main-card-line);
+    border-radius: var(--main-card-radius);
+    background: var(--main-card-bg);
+  }
+  .app.workspace-panes .workspace-pane {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block-start: var(--list-head-room);
+    margin-inline-end: calc(var(--main-card-pad) * -1);
+    margin-block-end: calc(var(--main-card-pad) * -1);
+    padding-inline-end: var(--main-card-pad);
+    border-end-start-radius: var(--main-card-radius-inner);
+    border-end-end-radius: var(--main-card-radius-inner);
+  }
+  :where(.workspace-panes) .workspace-pane {
+    padding-bottom: var(--main-card-pad);
+  }
+  .app.workspace-panes .workspace-pane {
+    --scroll-track-end: var(--main-card-pad);
+  }
+  .app.workspace-panes .nav-scroll {
+    --scroll-track-start: var(--gap-tight);
+    --scroll-track-end: var(--gap-tight);
+  }
+}
+@media (min-width: 761px) and (max-width: 900px) {
+  .action-bar {
+    gap: var(--gap);
+  }
+  .action-bar .nav-place {
+    flex-basis: 100%;
+    order: 3;
+  }
+}
+@media (max-width: 1100px) {
+  .tree-deep-path .crumb-far {
+    display: none;
+  }
+  .tree-deep-path .crumb-more {
+    display: contents;
+  }
+}
+@media (max-width: 760px) {
+  .layout {
+    /* minmax: a long path in the breadcrumb is cut short instead of widening the page */
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app {
+    padding: 0 max(var(--stage-edge), env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom))
+      max(var(--stage-edge), env(safe-area-inset-left));
+  }
+  .nav-toggle {
+    display: inline-flex;
+  }
+  .brand {
+    min-width: 0;
+  }
+  .nav-new {
+    display: none;
+  }
+  html {
+    scrollbar-gutter: auto;
+  }
+  :root {
+    --row-thumb: 38px;
+    --col-check-gap: 8px;
+    --row-cell-pad: 4px;
+    --frame-pad-block: var(--gap-group);
+    --selbar-bottom: var(--fab-edge);
+    --toasts-bottom: var(--fab-bottom);
+  }
+  .header {
+    gap: var(--gap);
+  }
+  .header > .status-pills {
+    margin-inline-start: auto;
+  }
+  .header .label,
+  .app:not(.standalone-view) .header .theme-switch {
+    display: none;
+  }
+  .nav-item.narrow-only {
+    display: inline-flex;
+  }
+  .header.is-searching .brand,
+  .header.is-searching .status-pills {
+    display: none;
+  }
+  .nav-backdrop {
+    z-index: var(--z-menu);
+  }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-sidebar);
+    width: var(--places-phone-width);
+    height: 100%;
+    border-radius: var(--places-phone-radius);
+    border-left: 0;
+    padding: var(--places-phone-pad);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: var(--shadow);
+    transform: translateX(-100%);
+    transition: none;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    visibility: visible;
+  }
+  .sidebar:not(.open) {
+    transform: translateX(-100%);
+    visibility: hidden;
+  }
+  .nav-head {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: var(--gap);
+  }
+  .action-bar {
+    gap: var(--gap);
+  }
+  .view-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    order: 2;
+  }
+  .action-bar .nav-place {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .app.has-drive-actions:not(.has-drop-overlay) .workspace-pane {
+    padding-bottom: max(calc(var(--fab-room) - var(--frame-pad-block)), var(--float-room, 0px));
+  }
+  .has-suggestions {
+    height: 100svh;
+    padding-bottom: 0;
+    overflow: hidden;
+  }
+  .standalone-view {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .standalone-view.has-preview {
+    min-height: 100dvh;
+    padding-bottom: 0;
+  }
+  .start-stage,
+  .start-stage.steps {
+    margin-inline: 0;
+    padding-block: var(--gap);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: stretch;
+  }
+  .has-preview .start-stage,
+  .has-preview .start-stage.steps {
+    margin: 0 calc(max(var(--stage-edge), env(safe-area-inset-right)) * -1) 0
+      calc(max(var(--stage-edge), env(safe-area-inset-left)) * -1);
+    padding: var(--pv-phone-top) 0 0;
+  }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
+  .nav-backdrop.nav-moving {
+    animation: fade-in var(--dur-fade) var(--ease-out);
+  }
+  .sidebar.nav-moving {
+    transition: transform var(--places-motion) var(--ease-out);
+  }
+  .sidebar.nav-moving:not(.open) {
+    transition: transform var(--places-motion) var(--ease-out),
+      visibility var(--instant) linear var(--places-motion);
+  }
+}
+@media (min-width: 521px) and (max-width: 760px) {
+  .action-bar:has(.crumb-more) .suggest-btn .label {
+    display: none;
+  }
+  .action-bar:has(.crumb-more) .suggest-btn:has(.label) {
+    padding: 0;
+    min-width: var(--bar-button-min);
+  }
+}
+@media (max-width: 520px), (pointer: coarse) {
+  :root {
+    --header-toggle: var(--touch);
+    --state-pill-h: var(--touch);
+    --places-item-h: var(--touch);
+    --tree-label-h: var(--touch);
+    --tree-caret-size: var(--touch);
+    --places-gap: var(--gap-tight);
+    --crumb-h: var(--touch);
+    --toggle-size: var(--touch);
+    --toggle-btn-h: calc(var(--bar-pill-h-phone) - (var(--toggle-pad) + var(--hairline)) * 2);
+    --bar-button-min: var(--touch);
+    --more-size: var(--touch);
+    --check-target: var(--touch);
+    --check-box: 20px;
+    --menu-item-h: var(--touch);
+    --seg-h: var(--touch);
+    --form-action-h: var(--touch);
+    --foot-link-h: var(--touch);
+    --row-name-h: var(--touch);
+    --folder-open-h: var(--touch);
+    --btn-h: var(--touch);
+    --btn-h-small: var(--touch);
+    --toast-btn-h: var(--touch);
+    --input-h: var(--touch);
+    --input-h-small: var(--touch);
+    --dd-h: var(--touch);
+    --header-search-h: calc(var(--touch) + var(--hairline) * 2);
+    --move-opt-h: var(--touch);
+    --type-clear-size: var(--touch);
+    --type-clear-margin: 0px;
+    --type-active-inner-h: var(--touch);
+    --type-active-pad: var(--type-active-pad-phone);
+    --suggest-row-h: var(--suggest-row-h-phone);
+    --suggest-tag-h: var(--suggest-tag-h-phone);
+  }
+  .view-actions {
+    gap: calc(var(--gap) + var(--toggle-hit-inset));
+  }
+  .layout-toggle {
+    height: var(--bar-pill-h-phone);
+    gap: 0;
+    overflow: visible;
+  }
+  .layout-toggle button {
+    min-width: var(--touch);
+    min-height: var(--touch);
+    width: var(--touch);
+    height: var(--touch);
+    border: var(--toggle-hit-inset) solid transparent;
+    background-clip: padding-box;
+  }
+  .layout-toggle button:first-child {
+    margin-inline-start: calc(var(--toggle-hit-inset) * -1);
+  }
+  .layout-toggle button:last-child {
+    margin-inline-end: calc(var(--toggle-hit-inset) * -1);
+  }
+  .layout-toggle button:focus-visible {
+    outline: var(--focus-width) solid var(--focus-ring);
+    outline-offset: calc((var(--toggle-hit-inset) + var(--focus-width)) * -1);
+  }
+  .tree-act,
+  .tree-more {
+    min-width: var(--touch);
+    min-height: var(--touch);
+    justify-content: center;
+  }
+  .tree-chain .tree-seg {
+    min-width: var(--touch);
+  }
+}
+@media (max-width: 520px) {
+  .brand-name {
+    font-size: var(--fs-lg);
+  }
+  .logo-mark {
+    height: 24px;
+  }
+  .action-bar .crumb-far,
+  .action-bar .crumb-near {
+    display: none;
+  }
+  .action-bar .crumb-more {
+    display: contents;
+  }
+  .app:not(.standalone-view) .header .ask-btn {
+    display: none;
+  }
+  .view-actions .label {
+    display: none;
+  }
+  .view-actions .upload-target .label {
+    display: inline;
+  }
+  :root {
+    --fs-xs: 14px;
+    --fs-sm: 14px;
+    --fs-md: 16px;
+    --btn-fs: var(--fs-md);
+    --btn-fs-small: var(--fs-sm);
+    --input-fs: var(--fs-lg);
+    --text-field-fs: var(--fs-lg);
+    --pill-fs: var(--fs-xs);
+    --toast-fs: var(--fs-md);
+    --row-fs: var(--fs-md);
+    --row-head-fs: var(--fs-xs);
+    --tile-name-fs: var(--fs-sm);
+    --nav-fs: var(--fs-md);
+    --state-pill-fs: var(--fs-sm);
+    --mark-fs: var(--fs-xs);
+    --bar-place-fs: var(--fs-sm);
+    --card-foot-fs: var(--fs-sm);
+    --form-field-label-fs: var(--fs-sm);
+    --drawer-text-fs: var(--fs-sm);
+    --menu-item-fs: var(--fs-md);
+    --section-text-fs: var(--fs-sm);
+    --section-mono-fs: var(--fs-sm);
+    --section-row-fs: var(--fs-md);
+    --section-title-fs: var(--fs-xl);
+    --empty-fs: var(--fs-md);
+    --type-fs: var(--fs-sm);
+    --type-count-fs: var(--fs-xs);
+    --seg-fs: var(--fs-sm);
+    --share-small-fs: var(--fs-sm);
+    --tip-fs: var(--fs-xs);
+    --tags-head-fs: var(--fs-lg);
+    --notice-text-fs: var(--fs-md);
+    --suggest-title-fs: var(--fs-lg);
+    --suggest-fs: var(--fs-md);
+    --boot-status-fs: var(--fs-md);
+    --step-error-h: 80px;
+  }
+  .header:has(.status-pill.warn) .brand-name {
+    display: none;
+  }
+  .app:not(.standalone-view) {
+    background: var(--phone-surface);
+  }
+}
+@media (max-width: 370px) {
+  .brand-name {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .drive-entering > .main {
+    animation: drive-reveal var(--pv-reveal) var(--ease-out);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}

@@ -55,7 +55,9 @@ export const FAMILIES: Record<FileFamily, FamilyStyle> = {
 }
 
 const BY_EXT: Record<string, FileFamily> = {}
-const add = (family: FileFamily, exts: string) => exts.split(' ').forEach((e) => (BY_EXT[e] = family))
+const add = (family: FileFamily, exts: string) => {
+  for (const e of exts.split(' ')) BY_EXT[e] = family
+}
 add('pdf', 'pdf')
 add('doc', 'doc docx odt pages rtf wpd')
 add('sheet', 'xls xlsx xlsm ods csv tsv numbers')
@@ -110,9 +112,9 @@ export function FileIcon({ meta, large = false }: { meta: { mime: string; name: 
   if (!large) {
     return (
       <svg className="ficon" viewBox="0 0 24 24" aria-hidden="true" data-family={family}>
-        <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill={color} fillOpacity="0.18" />
+        <rect className="ficon-bg" x="1.5" y="1.5" width="21" height="21" rx="5" fill={color} fillOpacity="0.18" />
         <g transform="translate(4.8 4.8) scale(0.6)">
-          <path d={glyph} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          <path className="ficon-glyph" d={glyph} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
         </g>
       </svg>
     )

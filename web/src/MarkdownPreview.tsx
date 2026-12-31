@@ -54,7 +54,9 @@ img { max-width: 100%; height: auto; }
 /** Markdown → a page for the sandbox: no scripts, no handlers, remote images as their alt text. */
 export function markdownPage(bodyHtml: string, title: string): string {
   const doc = new DOMParser().parseFromString(`<main>${bodyHtml}</main>`, 'text/html')
-  doc.querySelectorAll('script, iframe, frame, object, embed, form, link, meta, base, style').forEach((el) => el.remove())
+  doc.querySelectorAll('script, iframe, frame, object, embed, form, link, meta, base, style').forEach((el) => {
+    el.remove()
+  })
   doc.querySelectorAll('*').forEach((el) => {
     for (const { name } of [...el.attributes]) if (/^on/i.test(name)) el.removeAttribute(name)
   })
@@ -76,7 +78,7 @@ export function markdownPage(bodyHtml: string, title: string): string {
   const style = doc.createElement('style')
   style.textContent = mdCss(currentTheme())
   doc.head.append(style)
-  return inertHtml('<!doctype html>\n' + doc.documentElement.outerHTML)
+  return inertHtml(`<!doctype html>\n${doc.documentElement.outerHTML}`)
 }
 
 export function MarkdownPreview({ source, name }: { source: string; name: string }) {
@@ -103,10 +105,10 @@ export function MarkdownPreview({ source, name }: { source: string; name: string
     <div className="html-preview md-preview">
       {!failed && (
         <div className="layout-toggle html-mode" role="group" aria-label={t('preview.html.show')}>
-          <button className={mode === 'rendered' ? 'active' : ''} aria-pressed={mode === 'rendered'} onClick={() => setMode('rendered')}>
+          <button type="button" className={mode === 'rendered' ? 'active' : ''} aria-pressed={mode === 'rendered'} onClick={() => setMode('rendered')}>
             {t('preview.md.rendered')}
           </button>
-          <button className={mode === 'source' ? 'active' : ''} aria-pressed={mode === 'source'} onClick={() => setMode('source')}>
+          <button type="button" className={mode === 'source' ? 'active' : ''} aria-pressed={mode === 'source'} onClick={() => setMode('source')}>
             {t('preview.html.source')}
           </button>
         </div>

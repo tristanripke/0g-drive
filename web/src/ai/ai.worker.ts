@@ -5,8 +5,10 @@
 
 import './wasmMemory' // before ONNX Runtime creates its memory
 import { RawImage, env } from '@huggingface/transformers'
-import type { SearchEntry } from '@0gdrive/core'
-import { embedPassage, embedQuery, indexPhoto, indexText, onModelProgress, prefetchPhotoModels, renameEntry, warmUp } from './engine'
+import type { DriveCategories, SearchEntry } from '@0gdrive/core'
+import { embedQuery, embedTexts, indexPhoto, indexText, onModelProgress, prefetchPhotoModels, renameEntry, warmUp } from './engine'
+import { groupFiles, type CatFile, type TopicVecs } from './categories'
+import { discover, SimilarityMatrixCache, type DiscoverFile } from './discover'
 import { modelFetch, onNetStats, planDownloads, setPageFetch0g, type NetStats } from './netfetch'
 import type { FileOn0g } from './modelOn0g'
 
@@ -26,6 +28,31 @@ export type AiRequest =
   | { id: number; op: 'embed'; texts: string[] }
   | { id: number; op: 'warm' }
   | { id: number; op: 'prefetchPhotos' }
+  | {
+      id: number
+      op: 'discover'
+      files: DiscoverFile[]
+      inCategory: Record<string, string[]>
+      catSizes: Record<string, number>
+      dismissed: string[]
+    }
+  | {
+      id: number
+      op: 'groupFiles'
+      files: CatFile[]
+      categories: DriveCategories | null | undefined
+      topicVecs: TopicVecs | null
+      ownVecs: [string, Float32Array][] | null
+    }
+  | {
+      id: number
+      op: 'checkSuggestions'
+      files: CatFile[]
+      categories: DriveCategories | null | undefined
+      topicVecs: TopicVecs | null
+      ownVecs: [string, Float32Array][] | null
+      dismissed: string[]
+    }
 
 /** The page's answers to fetch0g (see setPageFetch0g below). */
 export type PageReply =
@@ -55,7 +82,10 @@ setPageFetch0g(
 function pageReply(m: PageReply): void {
   const f = fetches.get(m.id)
   if (!f) return
-  if (m.type === 'fetch0gProgress') return f.onBytes(m.bytes)
+  if (m.type === 'fetch0gProgress') {
+    f.onBytes(m.bytes)
+    return
+  }
   fetches.delete(m.id)
   if (m.bytes) f.resolve(m.bytes)
   else f.reject(new Error(m.error ?? '0G download failed'))
@@ -70,17 +100,24 @@ const MAX_IMAGE_EDGE = 448
 
 async function toRawImage(blob: Blob): Promise<RawImage> {
   const probe = await createImageBitmap(blob)
-  const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(probe.width, probe.height))
-  const w = Math.max(1, Math.round(probe.width * scale))
-  const h = Math.max(1, Math.round(probe.height * scale))
-  const canvas = new OffscreenCanvas(w, h)
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('no 2d context')
-  ctx.drawImage(probe, 0, 0, w, h)
-  probe.close()
-  const { data } = ctx.getImageData(0, 0, w, h)
-  return new RawImage(data, w, h, 4)
+  try {
+    const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(probe.width, probe.height))
+    const w = Math.max(1, Math.round(probe.width * scale))
+    const h = Math.max(1, Math.round(probe.height * scale))
+    const canvas = new OffscreenCanvas(w, h)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('no 2d context')
+    ctx.drawImage(probe, 0, 0, w, h)
+    const { data } = ctx.getImageData(0, 0, w, h)
+    return new RawImage(data, w, h, 4)
+  } finally {
+    probe.close()
+  }
 }
+
+// Persistent flat Float32Array similarity matrix shared across groupFiles,
+// discover, and checkSuggestions so incremental file updates avoid O(N^2) rebuilds.
+const simCache = new SimilarityMatrixCache()
 
 // One request at a time: models are single-threaded anyway, and a queue
 // keeps memory flat when a batch of uploads arrives at once.
@@ -89,6 +126,46 @@ let chain: Promise<unknown> = Promise.resolve()
 self.onmessage = (e: MessageEvent<AiRequest | PageReply>) => {
   if ('type' in e.data) return pageReply(e.data)
   const req = e.data
+  if (req.op === 'groupFiles') {
+    try {
+      const own = req.ownVecs ? new Map(req.ownVecs) : null
+      const result = groupFiles(req.files, req.categories, req.topicVecs, own, simCache)
+      post({ type: 'result', id: req.id, result })
+    } catch (err) {
+      post({ type: 'error', id: req.id, error: (err as Error).message ?? String(err) })
+    }
+    return
+  }
+  if (req.op === 'discover') {
+    try {
+      const dismissed = new Set(req.dismissed)
+      const result = discover(
+        req.files,
+        (id) => req.inCategory[id] ?? [],
+        (c) => req.catSizes[c] ?? 0,
+        simCache
+      ).filter((g) => !dismissed.has(g.key))
+      post({ type: 'result', id: req.id, result })
+    } catch (err) {
+      post({ type: 'error', id: req.id, error: (err as Error).message ?? String(err) })
+    }
+    return
+  }
+  if (req.op === 'checkSuggestions') {
+    try {
+      const own = req.ownVecs ? new Map(req.ownVecs) : null
+      const grouping = groupFiles(req.files, req.categories, req.topicVecs, own, simCache)
+      const dismissed = new Set(req.dismissed)
+      const inCategory = (id: string) => (grouping.of.get(id) ?? []).filter((c) => !c.startsWith('type:'))
+      const result = discover(req.files, inCategory, (c) => grouping.files.get(c)?.length ?? 0, simCache)
+        .filter((g) => !dismissed.has(g.key))
+        .map((g) => g.key)
+      post({ type: 'result', id: req.id, result })
+    } catch (err) {
+      post({ type: 'error', id: req.id, error: (err as Error).message ?? String(err) })
+    }
+    return
+  }
   if (req.op === 'prefetchPhotos') {
     // a download, no model work: runs beside the queue, not in it, so
     // searches don't wait for it
@@ -122,9 +199,16 @@ self.onmessage = (e: MessageEvent<AiRequest | PageReply>) => {
           await planDownloads(env.cacheKey, ['text'])
           result = await warmUp()
           break
-        case 'embed':
-          result = await Promise.all(req.texts.map((t) => embedPassage(t)))
+        case 'embed': {
+          const out: Float32Array[] = []
+          const batchSize = 16
+          for (let i = 0; i < req.texts.length; i += batchSize) {
+            const batch = await embedTexts(req.texts.slice(i, i + batchSize))
+            out.push(...batch)
+          }
+          result = out
           break
+        }
       }
       post({ type: 'result', id: req.id, result })
     } catch (err) {

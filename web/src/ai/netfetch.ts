@@ -247,12 +247,12 @@ async function fetchResumable(url: URL, init?: RequestInit): Promise<Response> {
         route = serverMissing ? 'direct' : other(route)
         try {
           const next = await open(url, route, received, init)
-          if (next.res.status !== 206 && next.res.status !== 200) {
+          if (!next.res.body || (next.res.status !== 206 && next.res.status !== 200)) {
             next.ctrl.abort()
             continue
           }
           cur = next
-          reader = next.res.body!.getReader()
+          reader = next.res.body.getReader()
           skip = next.res.status === 200 ? received : 0
           windowAt = Date.now()
           windowBytes = 0

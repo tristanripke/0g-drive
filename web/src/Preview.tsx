@@ -1,14 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { FileMeta } from '@0gdrive/core'
-import { getSavedThumb, saveThumb, thumbKey } from './thumbStore'
-import { PdfPages, drawsPdfPages } from './PdfPages'
-import { HtmlPreview } from './HtmlPreview'
-import { MarkdownPreview } from './MarkdownPreview'
+import { useI18n } from './i18n'
 import { loadPdfjs } from './pdfjs'
-import { closeOnBackdrop } from './backdrop'
-import { Icon } from './icons'
+import { getSavedThumb, saveThumb, thumbKey } from './thumbStore'
 
-import { t } from './i18n'
 // ─── Thumbnails ───────────────────────────────────────────────────────
 //
 // Thumbnails live inside the (encrypted) folder manifest, so they must stay
@@ -110,10 +105,13 @@ async function imageThumb(blob: Blob, mime: string): Promise<string | undefined>
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([
-    p,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
-  ])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timeout')), ms)
+  })
+  return Promise.race([p, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
 }
 
 async function videoThumb(blob: Blob): Promise<string | undefined> {
@@ -222,11 +220,47 @@ function isSafeThumb(t: string | undefined): t is string {
   return !!t && /^data:image\/(webp|jpeg|png);base64,/.test(t)
 }
 
+// Bounded concurrency pool so cold Grid View thumbnails decode in parallel (4-way)
+// while skipping cancelled tasks immediately when fast scrolling unmounts tiles.
+function createThumbPool(maxConcurrent: number) {
+  let active = 0
+  const queue: Array<() => void> = []
+  const pump = () => {
+    while (active < maxConcurrent && queue.length > 0) {
+      const next = queue.shift()
+      if (!next) break
+      active++
+      next()
+    }
+  }
+  return (run: () => Promise<void>) => {
+    queue.push(() => {
+      void run().finally(() => {
+        active--
+        pump()
+      })
+    })
+    pump()
+  }
+}
+
+const THUMB_POOL_CONCURRENCY = 4
+const thumbPool = createThumbPool(THUMB_POOL_CONCURRENCY)
+
 // Legacy files (uploaded before thumbnails existed): images up to 25 MB get a
-// thumbnail generated lazily, one at a time, and saved on this device.
+// thumbnail generated lazily, viewport-gated, and saved on this device.
 const LEGACY_MAX_BYTES = 25 * 1024 * 1024
+const LEGACY_CACHE_MAX = 500
 const legacyCache = new Map<string, string | null>()
-let legacyChain: Promise<unknown> = Promise.resolve()
+
+function rememberLegacy(id: string, url: string | null) {
+  legacyCache.delete(id)
+  legacyCache.set(id, url)
+  if (legacyCache.size > LEGACY_CACHE_MAX) {
+    const oldId = legacyCache.keys().next().value as string | undefined
+    if (oldId !== undefined) legacyCache.delete(oldId)
+  }
+}
 
 export type BytesLoader = (
   meta: FileMeta,
@@ -235,50 +269,115 @@ export type BytesLoader = (
 
 // Grid tiles are far larger than the 96px manifest thumbnail, so visible
 // image tiles also get a sharper local preview decoded from the file itself.
-// Made one at a time, saved on this device (thumbStore.ts), never uploaded.
+// Saved on this device (thumbStore.ts), never uploaded. Mounted tiles hold a
+// refcount so LRU eviction past HIRES_CACHE_MAX never revokes an in-use URL.
 const HIRES_DIM = 480
 const HIRES_MAX_BYTES = 25 * 1024 * 1024
 const HIRES_CACHE_MAX = 300
 const hiresCache = new Map<string, string | null>()
-let hiresChain: Promise<unknown> = Promise.resolve()
+const hiresRefs = new Map<string, number>()
+let cacheEpoch = 0
+
+function retainHires(id: string): void {
+  hiresRefs.set(id, (hiresRefs.get(id) ?? 0) + 1)
+}
+
+function releaseHires(id: string): void {
+  const n = (hiresRefs.get(id) ?? 0) - 1
+  if (n <= 0) hiresRefs.delete(id)
+  else hiresRefs.set(id, n)
+  evictUnusedHires()
+}
+
+function evictUnusedHires(protectedId?: string): void {
+  if (hiresCache.size <= HIRES_CACHE_MAX) return
+  for (const [oldId, oldUrl] of hiresCache) {
+    if (hiresCache.size <= HIRES_CACHE_MAX) break
+    if (oldId === protectedId || (hiresRefs.get(oldId) ?? 0) > 0) continue
+    hiresCache.delete(oldId)
+    if (oldUrl) URL.revokeObjectURL(oldUrl)
+  }
+}
+
+/** Clear and revoke all cached thumbnail object URLs on sign-out or drive switch. */
+export function clearThumbCaches(): void {
+  cacheEpoch++
+  for (const url of hiresCache.values()) {
+    if (url) URL.revokeObjectURL(url)
+  }
+  hiresCache.clear()
+  hiresRefs.clear()
+  legacyCache.clear()
+}
 
 async function hiresThumb(blob: Blob, mime: string, name: string): Promise<Blob | null> {
   if (isPdfFile(mime, name)) {
     const page = await drawPdfPage(blob, HIRES_DIM, true)
     return new Promise<Blob | null>((r) => page.toBlob(r, 'image/jpeg', 0.85))
   }
+  const svg = mime === SVG_MIME
   const probe = await decodeImage(blob, mime)
-  // vector art is drawn at the target size (it may state a tiny one)
-  const scale = mime === SVG_MIME
-    ? HIRES_DIM / Math.min(probe.width, probe.height)
-    : Math.min(1, HIRES_DIM / Math.min(probe.width, probe.height))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(probe.width * scale))
-  canvas.height = Math.max(1, Math.round(probe.height * scale))
-  const ctx = canvas.getContext('2d')
-  if (!ctx) {
+  try {
+    // vector art is drawn at the target size (it may state a tiny one)
+    const scale = svg
+      ? HIRES_DIM / Math.min(probe.width, probe.height)
+      : Math.min(1, HIRES_DIM / Math.min(probe.width, probe.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(probe.width * scale))
+    canvas.height = Math.max(1, Math.round(probe.height * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(probe.source, 0, 0, canvas.width, canvas.height)
+    // PNG keeps an SVG's transparent background (JPEG would turn it black)
+    return svg
+      ? new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
+      : new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85))
+  } finally {
     probe.close()
-    return null
   }
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(probe.source, 0, 0, canvas.width, canvas.height)
-  probe.close()
-  // PNG keeps an SVG's transparent background (JPEG would turn it black)
-  return mime === SVG_MIME
-    ? new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
-    : new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85))
 }
 
 function rememberHires(id: string, url: string | null) {
+  const prev = hiresCache.get(id)
+  if (prev && prev !== url && (hiresRefs.get(id) ?? 0) === 0) {
+    URL.revokeObjectURL(prev)
+  }
+  hiresCache.delete(id)
   hiresCache.set(id, url)
-  if (hiresCache.size > HIRES_CACHE_MAX) {
-    const [oldId, oldUrl] = hiresCache.entries().next().value as [string, string | null]
-    hiresCache.delete(oldId)
-    if (oldUrl) URL.revokeObjectURL(oldUrl)
+  evictUnusedHires(id)
+}
+
+// Single shared IntersectionObserver for all grid tile sharp previews.
+const thumbCallbacks = new WeakMap<Element, () => void>()
+let sharedThumbObserver: IntersectionObserver | null = null
+
+function observeThumb(el: Element, onVisible: () => void): () => void {
+  if (!sharedThumbObserver) {
+    sharedThumbObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const cb = thumbCallbacks.get(entry.target)
+          if (cb) {
+            thumbCallbacks.delete(entry.target)
+            sharedThumbObserver?.unobserve(entry.target)
+            cb()
+          }
+        }
+      },
+      { rootMargin: '200px' }
+    )
+  }
+  thumbCallbacks.set(el, onVisible)
+  sharedThumbObserver.observe(el)
+  return () => {
+    thumbCallbacks.delete(el)
+    sharedThumbObserver?.unobserve(el)
   }
 }
 
-export function FileThumb({
+export const FileThumb = memo(function FileThumb({
   meta,
   load,
   fallback,
@@ -292,109 +391,140 @@ export function FileThumb({
   /** also render a sharp preview from the file itself (grid tiles) */
   hiRes?: boolean
 }) {
-  const [lazy, setLazy] = useState<string | null | undefined>(
-    legacyCache.get(meta.id)
-  )
-  const [sharp, setSharp] = useState<string | null | undefined>(hiresCache.get(meta.id))
+  const { t } = useI18n()
+  const [lazy, setLazy] = useState<string | null | undefined>(() => legacyCache.get(meta.id))
+  const [sharp, setSharp] = useState<string | null | undefined>(() => hiresCache.get(meta.id))
   const imgRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    setLazy(legacyCache.get(meta.id))
+    setSharp(hiresCache.get(meta.id))
+  }, [meta.id])
+
+  // Retain the blob URL while this tile is displaying it so LRU eviction never revokes it mid-render.
+  useEffect(() => {
+    if (!sharp) return
+    const id = meta.id
+    retainHires(id)
+    return () => releaseHires(id)
+  }, [meta.id, sharp])
 
   const wantSharp =
     hiRes && isDrawable(meta) && meta.size <= HIRES_MAX_BYTES && sharp === undefined
+  const wantLegacy =
+    !wantSharp &&
+    !isSafeThumb(meta.thumb) &&
+    !legacyCache.has(meta.id) &&
+    isDrawable(meta) &&
+    meta.size <= LEGACY_MAX_BYTES &&
+    !(hiRes && meta.size <= HIRES_MAX_BYTES) &&
+    lazy === undefined
+
   useEffect(() => {
     const el = imgRef.current
     if (!wantSharp || !el) return
     let alive = true
-    let queued = false
-    const io = new IntersectionObserver(
-      async (entries) => {
-        if (queued || !entries.some((e) => e.isIntersecting)) return
-        queued = true
-        io.disconnect()
-        const key = thumbKey('sharp', meta.rootHashes)
-        // saved on this device: no download, and no waiting behind one
-        const saved = await getSavedThumb(key)
+    const epoch = cacheEpoch
+    const unobserve = observeThumb(el, () => {
+      const key = thumbKey('sharp', meta.rootHashes)
+      // saved on this device: no download, and no waiting behind one
+      void getSavedThumb(key).then((saved) => {
+        if (!alive || epoch !== cacheEpoch) return
         if (saved instanceof Blob) {
           if (!hiresCache.has(meta.id)) rememberHires(meta.id, URL.createObjectURL(saved))
-          if (alive) setSharp(hiresCache.get(meta.id) ?? null)
+          setSharp(hiresCache.get(meta.id) ?? null)
           return
         }
-        hiresChain = hiresChain.then(async () => {
-          if (!alive) return
+        thumbPool(async () => {
+          if (!alive || epoch !== cacheEpoch) return
           if (!hiresCache.has(meta.id)) {
             let url: string | null = null
             try {
               const bytes = await load(meta)
+              if (!alive || epoch !== cacheEpoch) return
               const out = await hiresThumb(new Blob([bytes as unknown as BlobPart], { type: meta.mime }), meta.mime, meta.name)
+              if (!alive || epoch !== cacheEpoch) return
               if (out) {
                 url = URL.createObjectURL(out)
                 void saveThumb(key, out)
               }
             } catch (err) {
+              if (!alive || epoch !== cacheEpoch) return
               console.warn(`[thumbs] sharp preview failed for ${meta.name} (${meta.mime}, ${meta.size} B):`, err)
               url = null
             }
+            if (!alive || epoch !== cacheEpoch) {
+              if (url) URL.revokeObjectURL(url)
+              return
+            }
             rememberHires(meta.id, url)
           }
-          if (alive) setSharp(hiresCache.get(meta.id) ?? null)
+          if (alive && epoch === cacheEpoch) setSharp(hiresCache.get(meta.id) ?? null)
         })
-      },
-      { rootMargin: '200px' }
-    )
-    io.observe(el)
-    return () => {
-      alive = false
-      io.disconnect()
-    }
-  }, [wantSharp, meta, load, lazy])
-
-  useEffect(() => {
-    if (isSafeThumb(meta.thumb) || legacyCache.has(meta.id)) return
-    if (!isDrawable(meta) || meta.size > LEGACY_MAX_BYTES) return
-    if (hiRes && meta.size <= HIRES_MAX_BYTES) return // the sharp preview covers it
-    let alive = true
-    const key = thumbKey('small', meta.rootHashes)
-    void getSavedThumb(key).then((saved) => {
-      if (typeof saved === 'string' && isSafeThumb(saved)) {
-        legacyCache.set(meta.id, saved)
-        if (alive) setLazy(saved)
-        return
-      }
-      legacyChain = legacyChain.then(async () => {
-        if (!alive || legacyCache.has(meta.id)) return
-        let t: string | null = null
-        try {
-          const bytes = await load(meta)
-          const blob = new Blob([bytes as unknown as BlobPart], { type: meta.mime })
-          t = (isPdfFile(meta.mime, meta.name) ? await pdfThumb(blob) : await imageThumb(blob, meta.mime)) ?? null
-          if (t) void saveThumb(key, t)
-        } catch (err) {
-          console.warn(`[thumbs] thumbnail failed for ${meta.name} (${meta.mime}, ${meta.size} B):`, err)
-          t = null
-        }
-        legacyCache.set(meta.id, t)
-        if (alive) setLazy(t)
       })
     })
     return () => {
       alive = false
+      unobserve()
     }
-  }, [meta, load, hiRes])
+  }, [wantSharp, meta, load])
+
+  useEffect(() => {
+    const el = imgRef.current
+    if (!wantLegacy || !el) return
+    let alive = true
+    const epoch = cacheEpoch
+    const unobserve = observeThumb(el, () => {
+      const key = thumbKey('small', meta.rootHashes)
+      void getSavedThumb(key).then((saved) => {
+        if (!alive || epoch !== cacheEpoch) return
+        if (typeof saved === 'string' && isSafeThumb(saved)) {
+          rememberLegacy(meta.id, saved)
+          setLazy(saved)
+          return
+        }
+        thumbPool(async () => {
+          if (!alive || epoch !== cacheEpoch || legacyCache.has(meta.id)) return
+          let thumbUrl: string | null = null
+          try {
+            const bytes = await load(meta)
+            if (!alive || epoch !== cacheEpoch) return
+            const blob = new Blob([bytes as unknown as BlobPart], { type: meta.mime })
+            thumbUrl = (isPdfFile(meta.mime, meta.name) ? await pdfThumb(blob) : await imageThumb(blob, meta.mime)) ?? null
+            if (!alive || epoch !== cacheEpoch) return
+            if (thumbUrl) void saveThumb(key, thumbUrl)
+          } catch (err) {
+            if (!alive || epoch !== cacheEpoch) return
+            console.warn(`[thumbs] thumbnail failed for ${meta.name} (${meta.mime}, ${meta.size} B):`, err)
+            thumbUrl = null
+          }
+          if (!alive || epoch !== cacheEpoch) return
+          rememberLegacy(meta.id, thumbUrl)
+          setLazy(thumbUrl)
+        })
+      })
+    })
+    return () => {
+      alive = false
+      unobserve()
+    }
+  }, [wantLegacy, meta, load])
 
   // a PDF's page is shown from its top (the title), and a grid tile says it's a PDF
   const pdf = isPdfFile(meta.mime, meta.name)
   const cls = pdf ? `${className} thumb-page` : className
-  const badge = pdf && hiRes ? <span className="tile-badge tile-badge-pdf" aria-hidden="true">{t("format.mime.pdf")}</span> : null
-  if (sharp) return <><img className={cls} src={sharp} alt="" />{badge}</>
+  const badge = pdf && hiRes ? <span className="tile-badge tile-badge-pdf" aria-hidden="true">{t('format.mime.pdf')}</span> : null
+  if (sharp) return <><img className={cls} src={sharp} alt="" draggable={false} />{badge}</>
   const src = isSafeThumb(meta.thumb) ? meta.thumb : lazy ?? undefined
   if (!isSafeThumb(src)) {
-    return wantSharp ? <span ref={imgRef} className="thumb-pending">{fallback}</span> : <>{fallback}</>
+    return wantSharp || wantLegacy ? <span ref={imgRef} className="thumb-pending">{fallback}</span> : fallback
   }
-  return <><img ref={(el) => { imgRef.current = el }} className={cls} src={src} alt="" loading="lazy" />{badge}</>
-}
+  return <><img ref={(el) => { imgRef.current = el }} className={cls} src={src} alt="" loading="lazy" draggable={false} />{badge}</>
+})
 
-// ─── Preview ──────────────────────────────────────────────────────────
+// ─── Preview classification ───────────────────────────────────────────
 
-const PREVIEW_MAX_BYTES = 100 * 1024 * 1024
+export const PREVIEW_MAX_BYTES = 100 * 1024 * 1024
 const TEXT_MAX_BYTES = 2 * 1024 * 1024
 const TEXT_EXTS = [
   'txt', 'md', 'csv', 'json', 'log', 'yml', 'yaml', 'toml', 'xml', 'ini',
@@ -404,9 +534,9 @@ const TEXT_EXTS = [
 const HTML_EXTS = ['html', 'htm', 'xhtml']
 const MARKDOWN_EXTS = ['md', 'markdown']
 
-type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'html' | 'markdown' | 'text' | 'none'
+export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'html' | 'markdown' | 'text' | 'none'
 
-function previewKind(meta: FileMeta, data?: Uint8Array): Kind {
+export function previewKind(meta: FileMeta, data?: Uint8Array): PreviewKind {
   const ext = meta.name.split('.').pop()?.toLowerCase() ?? ''
   const m = meta.mime
   if (m.startsWith('image/')) return 'image'
@@ -429,125 +559,4 @@ function previewKind(meta: FileMeta, data?: Uint8Array): Kind {
 /** Can this file be previewed at all (before downloading it)? */
 export function canPreview(meta: FileMeta): boolean {
   return meta.size <= PREVIEW_MAX_BYTES && previewKind(meta) !== 'none'
-}
-
-function fmtSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-export function PreviewModal({
-  meta,
-  load,
-  onDownload,
-  onClose,
-}: {
-  meta: FileMeta
-  load: BytesLoader
-  onDownload: (data: Uint8Array) => void
-  onClose: () => void
-}) {
-  const [data, setData] = useState<Uint8Array | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [progress, setProgress] = useState<string>('Fetching from 0G…')
-  const [url, setUrl] = useState<string | null>(null)
-  const [text, setText] = useState<string | null>(null)
-  const tooBig = meta.size > PREVIEW_MAX_BYTES
-
-  useEffect(() => {
-    if (tooBig) return
-    let alive = true
-    load(meta, (msg, pct) => {
-      if (alive) setProgress(pct !== undefined ? `Downloading & decrypting… ${pct}%` : msg)
-    })
-      .then((bytes) => {
-        if (alive) setData(bytes)
-      })
-      .catch((err) => {
-        if (alive) setError((err as Error).message)
-      })
-    return () => {
-      alive = false
-    }
-  }, [meta, load, tooBig])
-
-  const kind = data ? previewKind(meta, data) : previewKind(meta)
-
-  useEffect(() => {
-    if (!data) return
-    if (kind === 'text' || kind === 'html' || kind === 'markdown') {
-      setText(new TextDecoder('utf-8', { fatal: false }).decode(data))
-      return
-    }
-    if (kind === 'none') return
-    // HTML never gets an object URL (a blob: URL would run with the app's
-    // origin): it's shown from its text, sandboxed (HtmlPreview.tsx). Only
-    // media types and verified PDFs get one.
-    const type = kind === 'pdf' ? 'application/pdf' : meta.mime
-    const u = URL.createObjectURL(new Blob([data as unknown as BlobPart], { type }))
-    setUrl(u)
-    return () => URL.revokeObjectURL(u)
-  }, [data, kind, meta.mime])
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  let body: ReactNode
-  if (tooBig) {
-    body = <p className="preview-note">{t("legacy.preview.too_large_to_preview")}{fmtSize(meta.size)}{t("legacy.preview.download_it_instead")}</p>
-  } else if (error) {
-    body = <p className="error-text"><Icon name="alert" />{error}</p>
-  } else if (!data) {
-    body = (
-      <div className="preview-loading">
-        <span className="spinner" aria-hidden="true" />
-        <span>{progress}</span>
-      </div>
-    )
-  } else if (kind === 'text' && text !== null) {
-    body = <pre className="preview-text">{text}</pre>
-  } else if (kind === 'html' && text !== null) {
-    body = <HtmlPreview source={text} name={meta.name} />
-  } else if (kind === 'markdown' && text !== null) {
-    body = <MarkdownPreview source={text} name={meta.name} />
-  } else if (kind === 'none' || !url) {
-    body = <p className="preview-note">{t("preview.unsupportedShort")}</p>
-  } else if (kind === 'image') {
-    body = <img className="preview-media" src={url} alt={meta.name} />
-  } else if (kind === 'video') {
-    body = <video className="preview-media" src={url} controls autoPlay={false} />
-  } else if (kind === 'audio') {
-    body = <audio className="preview-audio" src={url} controls />
-  } else {
-    body = drawsPdfPages() ? <PdfPages data={data} name={meta.name} /> : <iframe className="preview-pdf" src={url} title={meta.name} />
-  }
-
-  return (
-    <div className="modal-backdrop" {...closeOnBackdrop(onClose)}>
-      <div className="modal preview-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="preview-head">
-          <div className="preview-title">
-            <span className="preview-name">{meta.name}</span>
-            <span className="muted">{fmtSize(meta.size)}</span>
-          </div>
-          <div className="preview-actions">
-            <button className="btn small" disabled={!data} onClick={() => data && onDownload(data)}>
-              {t("common.download")}
-            </button>
-            <button className="btn small icon-only" onClick={onClose} aria-label={t("preview.close")}>
-              <Icon name="close" />
-            </button>
-          </div>
-        </div>
-        <div className="preview-body">{body}</div>
-      </div>
-    </div>
-  )
 }

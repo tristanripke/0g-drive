@@ -2,14 +2,23 @@
 // model-download status. Text extraction (plain text, PDF) happens here on
 // the page; embedding happens in the worker.
 
-import { downloadFile, getNetworkConfig, type SearchEntry } from '@0gdrive/core'
+import { downloadFile, getNetworkConfig, type DriveCategories, type SearchEntry } from '@0gdrive/core'
+import { t } from '../i18n'
+import {
+  describeModelStatus,
+  modelErrorReason,
+  modelEta,
+  type ModelStatus,
+} from '../SearchBox'
 import type { AiMessage, AiRequest, PageReply } from './ai.worker'
+import type { CatFile, Grouping, TopicVecs } from './categories'
+import type { DiscoverFile, Found } from './discover'
 import { TEXT_MODEL_ON_0G, type FileOn0g } from './modelOn0g'
 import type { QueryVectors } from './engine'
 import { loadPdfjs } from '../pdfjs'
 import { pdfTitle, type PdfItem } from './subject'
 
-export type { QueryVectors }
+export { describeModelStatus, modelErrorReason, modelEta, type ModelStatus, type QueryVectors }
 
 // ─── Setting ──────────────────────────────────────────────────────────
 
@@ -29,10 +38,9 @@ export function isPhone(): boolean {
   }
 }
 
-export const PHONE_MEMORY_WARNING =
-  'Smart search runs AI models on this phone. They download about 250 MB once and need about 600 MB of memory, ' +
-  'and some phones close the page when it runs short (it turns white). ' +
-  'Search by file name works without it.'
+export function phoneMemoryWarning(): string {
+  return t('search.phoneMemoryWarning')
+}
 
 export function smartSearchEnabled(): boolean {
   try {
@@ -52,39 +60,6 @@ export function setSmartSearchEnabled(on: boolean) {
 }
 
 // ─── Worker plumbing ──────────────────────────────────────────────────
-
-export interface ModelStatus {
-  /** true while model files download or initialize */
-  loading: boolean
-  /** 0–100 by bytes across this session's downloads; only goes up */
-  percent?: number
-  loadedBytes?: number
-  totalBytes?: number
-  bytesPerSec?: number
-  /** a stalled download is being resumed */
-  reconnecting?: boolean
-  /** downloads currently go through the app's server */
-  viaServer?: boolean
-  /** the last load failed; search falls back to names */
-  error?: string
-}
-
-/**
- * Why the models didn't load, in words a user can act on — shown on the
- * page and in Activity, not only in a tooltip (phones show no tooltips).
- * The raw reason is kept after a known cause, for reports.
- */
-export function modelErrorReason(raw: string): string {
-  const r = raw.trim()
-  const known: [RegExp, string][] = [
-    [/out of memory|\boom\b|memory access out of bounds|could not allocate|allocation failed|cannot allocate|array buffer allocation|wasm memory/i, 'not enough memory on this device'],
-    [/quota|storage.*full|no space/i, 'not enough storage space on this device for the models'],
-    [/failed to fetch|networkerror|network error|load failed|timed? ?out|status (4|5)\d\d|\b(404|429|502|503|504)\b|could not download|download/i, 'couldn’t download the models'],
-    [/webassembly|wasm|simd|instantiate/i, 'this browser can’t run the models (WebAssembly)'],
-  ]
-  for (const [re, says] of known) if (re.test(r)) return `${says} — ${r.slice(0, 120)}`
-  return r ? r.slice(0, 160) : 'unknown reason'
-}
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void }
 
@@ -110,7 +85,9 @@ function recompute() {
     s.viaServer = net.route === 'server'
   }
   status = s
-  listeners.forEach((l) => l(s))
+  listeners.forEach((l) => {
+    l(s)
+  })
 }
 
 export function getModelStatus(): ModelStatus {
@@ -126,10 +103,11 @@ export function subscribeModelStatus(cb: (s: ModelStatus) => void): () => void {
 function getWorker(): Worker {
   if (worker) return worker
   worker = new Worker(new URL('./ai.worker.ts', import.meta.url), { type: 'module' })
+  const targetWorker = worker
   worker.onmessage = (e: MessageEvent<AiMessage>) => {
     const m = e.data
     if (m.type === 'fetch0g') {
-      fetchFrom0g(m.id, m.file)
+      fetchFrom0g(targetWorker, m.id, m.file)
       return
     }
     if (m.type === 'net') {
@@ -156,7 +134,9 @@ function getWorker(): Worker {
   }
   worker.onerror = (e) => {
     const err = new Error(e.message || 'AI worker failed')
-    pending.forEach((p) => p.reject(err))
+    pending.forEach((p) => {
+      p.reject(err)
+    })
     pending.clear()
     restartWorker()
     lastError = err.message
@@ -170,8 +150,10 @@ function getWorker(): Worker {
  * client): progress as it arrives, then the bytes, handed over (no copy).
  * The worker checks them against the pinned SHA-256.
  */
-function fetchFrom0g(id: number, file: FileOn0g): void {
-  const reply = (m: PageReply, transfer: Transferable[] = []) => worker?.postMessage(m, transfer)
+function fetchFrom0g(targetWorker: Worker, id: number, file: FileOn0g): void {
+  const reply = (m: PageReply, transfer: Transferable[] = []) => {
+    if (worker === targetWorker) targetWorker.postMessage(m, transfer)
+  }
   downloadFile([file.root], getNetworkConfig(TEXT_MODEL_ON_0G.network, 'turbo'), {
     txSeqs: [file.txSeq],
     onProgress: (_msg, percent) => {
@@ -191,6 +173,24 @@ function restartWorker(): void {
   worker?.terminate()
   worker = null
   fileProgress.clear()
+}
+
+/** Terminate the AI worker and release its WASM/ONNX memory when smart search is disabled. */
+export function terminateAiWorker(): void {
+  const err = new Error('AI worker stopped')
+  pending.forEach((p) => {
+    p.reject(err)
+  })
+  pending.clear()
+  restartWorker()
+  warming = null
+  warmed = false
+  photoPrefetch = null
+  prefetchInFlight = false
+  warmInFlight = false
+  net = null
+  lastError = undefined
+  recompute()
 }
 
 type Req = AiRequest extends infer R ? (R extends { id: number } ? Omit<R, 'id'> : never) : never
@@ -259,7 +259,7 @@ async function extractText(blob: Blob, name: string, mime: string): Promise<{ te
   }
   if (isPdf(name, mime) && blob.size <= PDF_MAX_BYTES) {
     const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer())
-    if (String.fromCharCode(...head) !== '%PDF-') return {}
+    if (new TextDecoder().decode(head) !== '%PDF-') return {}
     return pdfText(blob)
   }
   return {}
@@ -341,6 +341,7 @@ let warmed = false
  * page). Called when a drive opens with smart search on, so models are
  * usually ready before the first upload needs them.
  */
+
 export function warmUpModels(): Promise<unknown> {
   if (!warming) {
     warmInFlight = true
@@ -380,11 +381,15 @@ let prefetchInFlight = false
  * load, wherever smart search is on (phones included: a download costs
  * data, not memory).
  */
+
 export function prefetchPhotoModels(): void {
   if (photoPrefetch) return
   photoPrefetch = warmUpModels()
     .then(() => {
-      if (!warmed) return (photoPrefetch = null)
+      if (!warmed) {
+        photoPrefetch = null
+        return null
+      }
       prefetchInFlight = true
       return call<true>({ op: 'prefetchPhotos' })
     })
@@ -438,23 +443,33 @@ export function embedTexts(texts: string[]): Promise<Float32Array[]> {
   return call<Float32Array[]>({ op: 'embed', texts })
 }
 
-// ─── Status text ──────────────────────────────────────────────────────
-
-const mb = (b: number) => (b / 1048576 >= 100 ? (b / 1048576).toFixed(0) : (b / 1048576).toFixed(1))
-
-/** Seconds until the model download finishes, if it can be estimated. */
-export function modelEta(s: ModelStatus): number | undefined {
-  if (!s.totalBytes || s.loadedBytes === undefined || !s.bytesPerSec) return undefined
-  return (s.totalBytes - s.loadedBytes) / s.bytesPerSec
+/** Compute drive grouping (topics, own categories, growJoins, and pins) off the main thread. */
+export function groupFilesInWorker(
+  files: CatFile[],
+  categories: DriveCategories | null | undefined,
+  topicVecs: TopicVecs | null,
+  ownVecs: [string, Float32Array][] | null
+): Promise<Grouping> {
+  return call<Grouping>({ op: 'groupFiles', files, categories, topicVecs, ownVecs })
 }
 
-/** "AI models 42% · 133 / 318 MB · 2.1 MB/s" (short: "AI 42%"). */
-export function describeModelStatus(s: ModelStatus, short = false): string {
-  if (!s.loading) return s.error ? 'AI offline' : ''
-  if (s.percent === undefined) return short ? 'AI…' : 'Preparing AI models…'
-  if (short) return `AI ${s.percent}%`
-  let t = `AI models ${s.percent}% · ${mb(s.loadedBytes ?? 0)} / ${mb(s.totalBytes ?? 0)} MB`
-  if (s.reconnecting) t += ' · reconnecting…'
-  else if (s.bytesPerSec) t += ` · ${s.bytesPerSec >= 1048576 ? `${mb(s.bytesPerSec)} MB/s` : `${Math.round(s.bytesPerSec / 1024)} KB/s`}`
-  return t
+/** Run suggested-tag clustering in the AI worker off the main thread. */
+export function discoverGroupsInWorker(
+  files: DiscoverFile[],
+  inCategory: Record<string, string[]>,
+  catSizes: Record<string, number>,
+  dismissed: string[]
+): Promise<Found[]> {
+  return call<Found[]>({ op: 'discover', files, inCategory, catSizes, dismissed })
+}
+
+/** Compute grouping + suggested-tag keys in the AI worker so background rechecks never block the main thread. */
+export function checkSuggestionsInWorker(
+  files: CatFile[],
+  categories: DriveCategories | null | undefined,
+  topicVecs: TopicVecs | null,
+  ownVecs: [string, Float32Array][] | null,
+  dismissed: string[]
+): Promise<string[]> {
+  return call<string[]>({ op: 'checkSuggestions', files, categories, topicVecs, ownVecs, dismissed })
 }
