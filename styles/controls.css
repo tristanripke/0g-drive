@@ -422,6 +422,8 @@ button.status-pill { cursor: pointer; }
   .drive-fab:has(> :only-child) { padding: 0; border: 0; background: transparent; box-shadow: none; }
   .drive-fab:has(> :only-child) > .btn { box-shadow: var(--fab-shadow); }
   .drive-fab .btn { min-width: var(--touch); min-height: var(--touch); }
+  .drive-fab .btn:has(.label):not(.upload-target) { padding: 0; }
+  .drive-fab .btn:has(.label):not(.upload-target) .label { display: none; }
   .has-selection-bar .drive-fab, .has-upload-drawer .drive-fab, .has-assistant .drive-fab, .has-suggestions .drive-fab, .app:has(.drop-overlay) .drive-fab, .app:has(.toast-stack .toast) .drive-fab { display: none; }
 }
 

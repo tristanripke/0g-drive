@@ -583,7 +583,7 @@
   .modal-actions .btn { flex: 1; min-height: var(--touch); }
   .modal .modal-actions .btn:not(.primary, .danger-solid) { min-width: max-content; }
   .share-link-box { flex-direction: column; }
-  .modal.preview-modal { height: 100dvh; max-height: 100dvh; border-radius: 0; display: flex; flex-direction: column; padding: calc(var(--gap-group) + env(safe-area-inset-top)) var(--gap-group) calc(var(--gap-group) + env(safe-area-inset-bottom)); }
+  .modal.preview-modal { height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0; display: flex; flex-direction: column; padding: calc(var(--gap-group) + env(safe-area-inset-top)) var(--gap-group) calc(var(--gap-group) + env(safe-area-inset-bottom)); }
   .preview-head { margin-bottom: var(--gap); }
   .preview-title { flex-direction: column; gap: 0; }
   .preview-body { flex: 1; max-height: none; }
