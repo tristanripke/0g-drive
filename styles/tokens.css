@@ -123,6 +123,7 @@
   --app-pad-phone-bottom: 28px;
   --logo-h: 28px;
   --logo-h-phone: 24px;
+  --logo-h-narrow: 20px;
   --brand-tracking: -0.01em;
 
   --btn-h: 36px;
@@ -214,12 +215,16 @@
 
   --state-pill-h: 32px;
   --state-pill-pad: 0 12px;
+  --state-pill-pad-narrow: 0 8px;
+  --state-pill-gap: var(--gap);
   --state-pill-icon: 16px;
   --state-pill-radius: var(--r-pill);
   --state-pill-bg: var(--panel);
   --state-pill-text: var(--text-dim);
   --state-pill-line: var(--border-soft);
   --state-pill-warn: var(--warn);
+  --state-pill-danger: var(--danger);
+  --state-pill-bg-hover: var(--panel-2);
   --state-pill-fs: var(--fs-sm);
   --nav-toggle-line: var(--border-soft);
   --nav-toggle-icon: 20px;
@@ -347,11 +352,21 @@
   --notice-bg: var(--panel);
   --notice-line: var(--border);
   --notice-line-warn: var(--warn);
+  --notice-line-danger: var(--danger);
   --notice-gap: 16px;
   --notice-margin: 0 0 16px;
   --notice-key-bg: var(--bg-elev);
   --notice-icon: 18px;
   --notice-text-fs: var(--fs-md);
+  --notice-leading-phone: 1.5;
+  --notice-pad-top-phone: 16px;
+  --notice-pad-end-phone: var(--gap-group);
+  --notice-pad-bottom-phone: 14px;
+  --notice-pad-start-phone: var(--gap-wide);
+  --notice-row-gap-phone: var(--gap);
+  --notice-col-gap-phone: var(--gap-group);
+  --notice-close-gap-phone: var(--gap-tight);
+  --notice-close-inset: 6px;
 
   --header-search-width: 560px;
   --header-search-h: 40px;
@@ -429,6 +444,7 @@
   --more-danger-bg-hover: var(--danger-soft);
   --more-bg-over-media: var(--panel);
   --more-shadow-over-media: var(--shadow);
+  --row-download-rest: var(--muted);
 
   --check-target: 24px;
   --check-box: 16px;
@@ -447,6 +463,9 @@
   --tip-bg: var(--text);
   --tip-text: var(--bg);
   --tip-fs: var(--fs-xs);
+  --tip-leading-phone: 1.35;
+  --tip-max-phone: calc(100vw - 32px);
+  --tip-below-max-phone: min(220px, calc(100vw - 96px));
 
   --empty-pad: 64px 24px;
   --empty-gap: 16px;
@@ -513,6 +532,12 @@
   --text-field-font: var(--font);
   --text-field-fs: var(--fs-md);
   --funds-input-min: 112px;
+  --funds-copy-size: 28px;
+  --funds-copy-icon: var(--btn-icon);
+  --funds-copy-radius: var(--r-pill);
+  --funds-copy-text: var(--muted);
+  --funds-copy-text-hover: var(--text);
+  --funds-copy-bg-hover: var(--panel-2);
 
   --shared-icon: 64px;
   --shared-action-width: 240px;
@@ -930,8 +955,8 @@
   --accent-strong: #865cf6;
   --accent-soft: #f4f0ff;
   --accent-edge: #ddd2fb;
-  --primary: #000000;
-  --primary-hover: #333333;
+  --primary: #8200d1;
+  --primary-hover: #7000b5;
   --on-primary: #ffffff;
   --warn: #955c00;
   --danger: #bb283c;

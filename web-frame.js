@@ -184,7 +184,7 @@
         "2. Select **Add funds**, enter an amount in US dollars, and complete payment by card.",
         "3. On testnet, copy your **Account ID** to request testnet 0G from the faucet.",
         "",
-        "When your balance runs low, a **Low balance** pill appears in the header.",
+        "The balance pill in the header shows your storage balance. It turns amber when the balance runs low, and a click opens **Add funds**.",
         "If the balance reaches $0.00, new uploads pause while existing files stay readable.",
         "",
         "## Security and recovery",
@@ -343,7 +343,7 @@
       dismissedTags: new Set(),
       ask: { open: false, mode: "chat", hasKey: true, turns: W.ui?.ASK_TURN ? [W.ui.ASK_TURN] : [], source: ASK_SOURCES.recovery },
       sort: { files: { key: "date", dir: "descending" }, folders: { key: "name", dir: "ascending" } },
-      balance: 4.82,
+      balance: 4.8,
       hasPassword: false,
       smartSearch: true,
       announceText: "",
@@ -741,7 +741,7 @@
       const days = m.days || 1;
       const ends = expiryDate(days);
       const seg = [1, 3, 7].map((d) => `<button type="button" role="radio" aria-checked="${d === days}" tabindex="${d === days ? 0 : -1}" data-share-days="${d}">${d === 1 ? "1 day" : `${d} days`}</button>`).join("");
-      return `<div class="modal-backdrop"><div class="modal share-view" role="dialog" aria-modal="true" aria-label="Create a link">${W.ui.sheetGrab}<h2>Create a link to ${W.esc(file.name)}</h2><div class="banner warn">${W.icon("alert")}<span>Anyone with this link can download the file.</span></div><div class="field-row"><span class="field-label" id="expires-label">Expires</span><div class="segmented" role="radiogroup" aria-labelledby="expires-label">${seg}</div><small>Expires on ${ends}. This cannot be changed after the link is created.</small></div><p class="small-print">Your account pays for downloads made through this link.</p><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="button" data-action="confirm-share">Create link</button></div></div></div>`;
+      return `<div class="modal-backdrop"><div class="modal share-view" role="dialog" aria-modal="true" aria-label="Create a link">${W.ui.sheetGrab}<h2>Create a link to ${W.esc(file.name)}</h2>${W.ui.shareCreate({ ends, choice: (labelId) => `<div class="segmented" role="radiogroup" aria-labelledby="${labelId}">${seg}</div>` })}<div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="button" data-action="confirm-share">Create link</button></div></div></div>`;
     }
     if (m.type === "share-done") {
       const file = session.files.find((f) => f.id === m.id);
@@ -750,7 +750,7 @@
       return `<div class="modal-backdrop"><div class="modal share-view" role="dialog" aria-modal="true" aria-label="Link to ${W.esc(file.name)}">${W.ui.sheetGrab}<h2>Link to ${W.esc(file.name)}</h2><div class="share-link-box"><input class="key-input wide mono" readonly aria-label="Link" value="https://drive.example.com/#s=Q8xT2v-mN4pL7cR1…"></div><p class="small-print">Expires on ${ends}.</p><div class="modal-actions"><button class="btn tray-close" type="button" data-action="close-modal">Done</button><button class="btn primary" type="button" data-action="copy-share-link">${UI.icons.copy}Copy link and close</button></div></div></div>`;
     }
     if (m.type === "add-funds") {
-      return `<div class="modal-backdrop"><div class="modal funds-modal" role="dialog" aria-modal="true" aria-label="Add funds">${W.ui.sheetGrab}<h2>Add funds</h2><div class="account-funds"><div class="funds-balance" role="status"><span class="muted">Account ID</span><span><code>acct-4f8a…1c2d</code> <button class="btn small" type="button" data-action="copy-account-id">${UI.icons.copy}Copy</button></span></div><div class="funds-balance" role="status"><span class="muted">Balance</span><span><strong>$${session.balance.toFixed(2)}</strong><span class="muted"> · about ${Math.max(1, Math.round(session.balance / 1.5))} weeks left at current usage</span></span></div><form class="banner-actions funds-form" data-live-form="add-funds"><label class="funds-amount"><span aria-hidden="true">$</span><input class="key-input item-text" id="funds-amount" inputmode="decimal" aria-label="Amount in US dollars" value="25"></label><button class="btn primary" type="submit">Pay by card</button></form><p class="muted small-print">Card payments are processed by 0G Pay and Stripe. On testnet, copy your Account ID above to request funds from 0G.</p></div><div class="modal-actions"><button class="btn tray-close" type="button" data-action="close-modal">Close</button></div></div></div>`;
+      return `<div class="modal-backdrop"><div class="modal funds-modal" role="dialog" aria-modal="true" aria-label="Add funds">${W.ui.sheetGrab}<h2>Add funds</h2><div class="account-funds"><div class="funds-balance" role="status"><span class="muted">Account ID</span><span class="funds-id-value"><code>acct-4f8a…1c2d</code><button class="funds-copy" type="button" aria-label="Copy Account ID" title="Copy Account ID" data-action="copy-account-id">${UI.icons.copy}</button></span></div><div class="funds-balance" role="status"><span class="muted">Balance</span><span><strong>$${session.balance.toFixed(2)}</strong><span class="muted"> · ${W.ui.runway(session.balance)} left at current usage</span></span></div><form class="banner-actions funds-form" data-live-form="add-funds"><label class="funds-amount"><span aria-hidden="true">$</span><input class="key-input item-text" id="funds-amount" inputmode="decimal" aria-label="Amount in US dollars" value="25"></label><button class="btn primary" type="submit">Pay by card</button></form><p class="muted small-print">Card payments are processed by 0G Pay and Stripe. On testnet, copy your Account ID above to request funds from 0G.</p></div><div class="modal-actions"><button class="btn tray-close" type="button" data-action="close-modal">Close</button></div></div></div>`;
     }
     if (m.type === "password") {
       return `<div class="modal-backdrop"><form class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" data-live-form="password">${W.ui.sheetGrab}<h2 id="pw-title">${session.hasPassword ? "Change recovery password" : "Set a recovery password"}</h2><p class="muted">Use a recovery password to open your drive with read and delete access if you lose your wallet. Choose several unrelated words, because this password cannot be reset.</p><div class="form-field"><label class="form-field-label" for="pw-new">New password (at least 12 characters)</label><input class="key-input wide item-text" id="pw-new" type="password"></div><div class="form-field"><label class="form-field-label" for="pw-again">Confirm password</label><input class="key-input wide item-text" id="pw-again" type="password"></div><div class="inline-error" aria-live="polite"></div><div class="modal-actions"><button class="btn" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" disabled>Set password</button></div></form></div>`;
@@ -765,11 +765,10 @@
     const labelPair = (wide, phone) => `<span class="wide-label">${wide}</span><span class="phone-label">${phone}</span>`;
     const section = (id, title, intro, rows) => `<section class="list-section" id="${id}" aria-labelledby="s-${id}"><h2 id="s-${id}">${title}</h2>${intro ? `<p>${intro}</p>` : ""}<dl class="file-rows">${rows.join("")}</dl></section>`;
     const seg = (options, chosen, label) => `<div class="segmented" role="radiogroup" aria-label="${label}">${options.map((option) => `<button role="radio" aria-checked="${option === chosen}" tabindex="${option === chosen ? 0 : -1}">${option}</button>`).join("")}</div>`;
-    const weeks = Math.max(1, Math.round(session.balance / 1.5));
     return `<div class="settings-view">
       ${section("account", "Account and funds", "", [
         row("Account", `${ok("Active")} · ana@example.com`, `<button class="btn small" data-action="copy-account-id">${labelPair("Copy Account ID", "Copy ID")}</button>`),
-        row("Balance", `<strong>$${session.balance.toFixed(2)}</strong> <span class="muted">· about ${weeks} weeks left<span class="wide-label"> at current usage</span></span>`, '<button class="btn small primary" data-action="open-add-funds">Add funds</button>'),
+        row("Balance", `<strong>$${session.balance.toFixed(2)}</strong> <span class="muted">· ${UI.runway(session.balance)} left<span class="wide-label"> at current usage</span></span>`, '<button class="btn small primary" data-action="open-add-funds">Add funds</button>'),
         row("Wallet", `<span class="wallet-field-val"><span class="wallet-field-addr"><code title="0x5b2e8c7d19a4f03b6e21c58d7a90b4e3f141d9a0">0x5b2e8c…41d9a0</code><button class="more-btn tooltip-trigger" aria-label="Copy wallet address" title="Copy wallet address" data-tip="Copy wallet address" data-action="copy-wallet">${UI.icon("copy")}</button></span><span class="muted wallet-field-bal">· 0.2500 0G</span></span>`, `<button class="btn small" aria-label="Switch wallet or account"${W.go("wallet-picker")}>${labelPair("Switch wallet or account", "Switch")}</button>`),
         row("Session", "This browser", `<button class="btn small danger"${W.go("start")}>Disconnect</button>`),
       ])}
@@ -826,7 +825,7 @@
       treeOpen: session.driveTreeOpen,
     };
     const header = {
-      pills: [{ text: "Testnet" }],
+      pills: W.ui.accountPills({ amount: `$${session.balance.toFixed(2)}`, detail: `${W.ui.runway(session.balance)} left at current usage` }),
       navOpen: session.navOpen,
       query: session.searchQuery,
       searchOpen: session.searchOpen || Boolean(session.searchQuery),
@@ -2570,12 +2569,12 @@
       renderLive();
       return true;
     }
-    const rowIconBtn = t.closest(".row-act-icons .tooltip-trigger");
+    const rowIconBtn = t.closest(":is(.row-act-icons, .row-download) .tooltip-trigger");
     if (rowIconBtn) {
       event.preventDefault();
       const holder = rowIconBtn.closest("[data-file-id], [data-folder-path]");
       const kind = holder?.dataset.folderPath !== undefined ? "folder" : (session.view === "trash" ? "trash" : "file");
-      handleLiveRowCommand(rowIconBtn.getAttribute("aria-label") || "", { kind, fileId: holder?.dataset.fileId, folderPath: holder?.dataset.folderPath });
+      handleLiveRowCommand(rowIconBtn.dataset.tip || "", { kind, fileId: holder?.dataset.fileId, folderPath: holder?.dataset.folderPath });
       return true;
     }
     const selectableHolder = t.closest(".files-pane tr[data-file-id], .files-pane .tile[data-file-id]");

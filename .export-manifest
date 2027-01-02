@@ -35,6 +35,7 @@ screens-scroll.js
 screens-start.js
 screens-suggestions.js
 sheet-drag.js
+status-pills.js
 styles/base.css
 styles/controls.css
 styles/fonts.css

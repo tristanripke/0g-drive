@@ -255,13 +255,17 @@ input[type="checkbox"]:indeterminate::after { mask-image: var(--dash-mask); }
 .network-badge { color: var(--pill-text); background: var(--pill-bg); border: var(--hairline) solid var(--pill-line); border-radius: var(--pill-radius); padding: var(--pill-pad); font-size: var(--pill-fs); }
 .nav-count { margin-left: auto; background: var(--pill-count-bg); border: var(--hairline) solid var(--pill-line); color: var(--pill-text); border-radius: var(--pill-radius); font-size: var(--pill-fs); padding: var(--pill-count-pad); }
 .status-pill {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--gap); min-height: var(--state-pill-h); padding: var(--state-pill-pad);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--state-pill-gap); min-height: var(--state-pill-h); padding: var(--state-pill-pad);
   border: var(--hairline) solid var(--state-pill-line); border-radius: var(--state-pill-radius); background: var(--state-pill-bg);
   color: var(--state-pill-text); font: inherit; font-size: var(--state-pill-fs); font-weight: 500; white-space: nowrap;
 }
 button.status-pill { cursor: pointer; }
+button.status-pill:hover { background: var(--state-pill-bg-hover); }
 .status-pill .ico { width: var(--state-pill-icon); height: var(--state-pill-icon); }
 .status-pill.warn { color: var(--state-pill-warn); border-color: var(--state-pill-warn); }
+.status-pill.danger { color: var(--state-pill-danger); border-color: var(--state-pill-danger); }
+.status-pill.tooltip-trigger { position: relative; }
+.balance-pill .status-pill-text { font-variant-numeric: tabular-nums; }
 .network-pill { color: var(--state-pill-text); font-size: var(--state-pill-fs); font-weight: 500; white-space: nowrap; }
 .item-mark { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--gap-tight); color: var(--mark-text); font-size: var(--mark-fs); font-weight: 600; }
 .item-mark .ico { width: var(--mark-icon); height: var(--mark-icon); }
@@ -284,7 +288,8 @@ button.status-pill { cursor: pointer; }
 }
 .tooltip-trigger:hover::after, .tooltip-trigger:focus-visible::after, .tooltip-trigger.show-tip::after { display: block; }
 .tooltip-trigger.tip-dismissed::after { display: none; }
-.row-act-icons .tooltip-trigger:last-child::after { left: auto; right: 0; transform: none; }
+.row-act-icons .tooltip-trigger:last-child::after, .row-download .tooltip-trigger::after { left: auto; right: 0; transform: none; }
+.tooltip-trigger.tip-below::after { bottom: auto; top: calc(100% + var(--tip-offset)); left: auto; right: 0; transform: none; }
 
 .menu-anchor { position: relative; display: inline-flex; }
 .menu-anchor:has(> .action-menu) > .more-btn { anchor-name: --action-menu-anchor; }
@@ -350,6 +355,8 @@ button.status-pill { cursor: pointer; }
 @media (min-width: 521px) and (max-width: 1100px) { .action-bar:not(.tree-deep-path) .crumb-menu { display: none; } }
 
 @media (max-width: 760px) {
+  .tooltip-trigger::after { width: max-content; max-width: var(--tip-max-phone); white-space: normal; text-align: left; line-height: var(--tip-leading-phone); }
+  .tooltip-trigger.tip-below::after { max-width: var(--tip-below-max-phone); }
   .key-input { font-size: var(--fs-lg); width: 100%; }
   .searchbox input { font-size: var(--fs-lg); }
   .header .ask-btn { padding: 0; min-width: var(--touch); min-height: var(--touch); }
@@ -451,7 +458,8 @@ button.status-pill { cursor: pointer; }
   .crumb-menu .crumb-near-item { display: flex; }
   .app:not(.standalone-view) .header .ask-btn { display: none; }
   .status-pill > .ico { display: none; }
-  .status-pills:has(.status-pill.warn) .status-pill:not(.warn) { display: none; }
+  .balance-pill:is(.warn, .danger) > .ico { display: inline-block; }
+  .header .balance-pill:not(.warn, .danger) { display: none; }
   .view-actions .label { display: none; }
   .view-actions .upload-target .label { display: inline; }
   .suggest-btn:has(.label) { padding: 0; min-width: var(--touch); }

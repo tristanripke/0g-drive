@@ -165,15 +165,19 @@
 
   const badgesSection = () => specSection("Pills, badges and notices", [
     specGroup("Pills and marks", [
-      item("bare", UI.pill({ text: "Testnet" }, false)),
-      item("rest", UI.pill({ text: "Testnet" })),
-      item("warning", UI.pill({ text: "Uploads paused", icon: "paused", tone: "warn" })),
+      item("bare", UI.pill(UI.testnetPill, false)),
+      item("Testnet", UI.pill(UI.testnetPill)),
+      item("balance", UI.pill(UI.balancePill(UI.account.healthy))),
+      item("balance low", UI.pill(UI.balancePill(UI.account.low))),
+      item("balance out of funds", UI.pill(UI.balancePill(UI.account.stopped))),
+      item("read-only", UI.pill(UI.readOnlyPill)),
       item("nav count", '<span class="nav-count" aria-label="3 items">3</span>'),
       item("failure mark", `<span class="item-mark">${W.icon("alert")}1 failed</span>`),
       item("status ok", '<span class="sec-ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Active</span>'),
     ]),
     specGroup("Notices", [
-      item("warning with action", `<div class="standing-notice warn" role="status">${W.icon("alert")}<p>Your balance will last about 3 days at current usage.</p><span class="standing-notice-action"><button type="button" class="btn small">Add funds</button></span><button type="button" class="btn small ghost icon-only standing-notice-close" aria-label="Hide this notice">${W.icon("close")}</button></div>`),
+      item("warning with action", `<div class="standing-notice warn" role="status">${W.icon("alert")}<p>Your balance will last about 2 days at current usage.</p><span class="standing-notice-action"><button type="button" class="btn small">Add funds</button></span><button type="button" class="btn small ghost icon-only standing-notice-close" aria-label="Hide this notice">${W.icon("close")}</button></div>`),
+      item("danger with action", `<div class="standing-notice danger" role="status">${W.icon("alert")}<p>Your 0G Storage account has run out of funds.</p><span class="standing-notice-action"><button type="button" class="btn primary small">Add funds</button></span><button type="button" class="btn small ghost icon-only standing-notice-close" aria-label="Hide this notice">${W.icon("close")}</button></div>`),
       item("neutral", `<div class="standing-notice" role="status">${W.icon("clock")}<p>Opened with a recovery password (read and delete access).</p></div>`),
     ]),
   ]);
@@ -193,7 +197,7 @@
 
   const navSection = () => specSection("Navigation and bars", [
     specGroup("Header and sidebar", [
-      item("header", scroll(`<div class="header-slot">${UI.header({ pills: [{ text: "Testnet" }], askOpen: false }).replace('class="header"', 'class="header spec-static"')}</div>`)),
+      item("header", scroll(`<div class="header-slot">${UI.header({ pills: UI.accountPills(UI.account.healthy), askOpen: false }).replace('class="header"', 'class="header spec-static"')}</div>`)),
       item("sidebar", markStatic(UI.sidebar({ view: "drive", folder: "Photos/2026/Trips/Coast", trash: 3, attention: 1, create: true }), "sidebar")),
     ]),
     specGroup("Content bars and floating actions", [
@@ -228,7 +232,7 @@
       item("tag group", `<div class="tag-group spec-static" role="group" aria-labelledby="spec-tag-head"><div class="tag-head" id="spec-tag-head" role="presentation">Your tags</div><ul class="tag-items" role="presentation"><li class="tag-item" role="presentation"><div class="tag-opt" role="option" aria-selected="true"><span class="tag-box" data-state="all" aria-hidden="true">${UI.icon("check", "ico", "3")}</span>${UI.icon("tag")}<span class="tag-name" title="Clients">Clients</span></div></li><li class="tag-item" role="presentation"><div class="tag-opt" role="option" aria-selected="false" data-state="mixed" aria-description="Partially applied"><span class="tag-box" data-state="some" aria-hidden="true">${UI.icon("minus", "ico", "3")}</span>${UI.icon("tag")}<span class="tag-name" title="Harbour project">Harbour project</span><span class="tag-meta">On 1 of 2</span></div></li></ul></div>`),
     ]),
     specGroup("Settings section", [
-      item("settings section", scroll(`<section class="list-section spec-static" aria-labelledby="spec-sec-head"><h3 id="spec-sec-head">Account and funds</h3><dl class="file-rows"><div class="file-row-item"><div class="row-info"><dt>Balance</dt><dd><strong>$4.82</strong> <span class="muted">· about 3 weeks left</span></dd></div><dd class="row-icon-btn"><button type="button" class="btn small primary">Add funds</button></dd></div><div class="file-row-item row-no-act"><div class="row-info"><dt>Recovery</dt><dd><span class="sec-ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>On</span></dd></div><dd class="row-icon-btn"></dd></div></dl></section>`)),
+      item("settings section", scroll(`<section class="list-section spec-static" aria-labelledby="spec-sec-head"><h3 id="spec-sec-head">Account and funds</h3><dl class="file-rows"><div class="file-row-item"><div class="row-info"><dt>Balance</dt><dd><strong>$4.80</strong> <span class="muted">· about 4 months left</span></dd></div><dd class="row-icon-btn"><button type="button" class="btn small primary">Add funds</button></dd></div><div class="file-row-item row-no-act"><div class="row-info"><dt>Recovery</dt><dd><span class="sec-ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>On</span></dd></div><dd class="row-icon-btn"></dd></div></dl></section>`)),
     ]),
   ]);
 
@@ -289,7 +293,7 @@
       item("cancel uploads dialog", unwrapDialog(UI.cancelUploadsDialog({ rows: [{ state: "done" }, { state: "uploading" }, { state: "queued" }], back: "uploading" }))),
       item("move dialog", unwrapDialog(UI.moveDialog({ title: "Move “lease-agreement.docx”" }))),
       item("tag picker", `<div class="tag-dialog spec-static" role="dialog" aria-labelledby="spec-tag-title">${UI.sheetGrab}<h3 id="spec-tag-title">Tag 2 files</h3><label class="searchbox tag-search">${UI.icons.search}<input id="spec-tag-q" type="text" role="combobox" aria-expanded="true" aria-controls="spec-tag-list" aria-autocomplete="list" aria-label="Tag name preview" placeholder="Find or create a tag" value=""></label><div class="tag-list" id="spec-tag-list" role="listbox" tabindex="-1" aria-multiselectable="true" aria-labelledby="spec-tag-title">${UI.tagListHtml()}</div><div class="modal-actions"><button type="button" class="btn">Cancel</button><button type="button" class="btn primary" disabled>Apply</button></div></div>`),
-      item("share dialog", unwrapDialog(UI.dialog(`<h3>Create a link to quarterly-report-q3.pdf</h3><div class="banner warn">${W.icon("alert")}<span>Anyone with this link can download the file.</span></div><div class="field-row"><span class="field-label" id="spec-expires-label">Expires</span>${seg(["1 day", "3 days", "7 days"], "1 day", "Expires", "spec-expires-label")}<small>Expires on 12/18/2026, 9:52 AM.</small></div><div class="modal-actions"><button type="button" class="btn">Cancel</button><button type="button" class="btn primary">Create link</button></div>`, "Share link preview", "modal share-view"))),
+      item("share dialog", unwrapDialog(UI.dialog(`<h3>Create a link to quarterly-report-q3.pdf</h3>${UI.shareCreate({ ends: "12/18/2026, 9:52 AM", labelId: "spec-expires-label", choice: (labelId) => seg(["1 day", "3 days", "7 days"], "1 day", "Expires", labelId) })}<div class="modal-actions"><button type="button" class="btn">Cancel</button><button type="button" class="btn primary">Create link</button></div>`, "Share link preview", "modal share-view"))),
     ]),
     specGroup("Assistant panel", [
       item("desktop region preview", UI.assist({ mode: "chat" }).replace('<div class="ask-scrim" aria-hidden="true"></div>', "").replace('class="assistant-panel"', 'class="assistant-panel spec-static"')),

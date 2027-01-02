@@ -194,14 +194,14 @@
     const menuId = menu ? `action-menu-${menuSerial++}` : "";
     return `<span class="menu-anchor"><button type="button" class="more-btn" aria-label="More actions for ${name}" aria-haspopup="menu" aria-expanded="${menu ? "true" : "false"}"${menuId ? ` aria-controls="${menuId}"` : ""}${W.go(screen)}>${kebab}</button>${menu ? `<button type="button" class="action-menu-backdrop" tabindex="-1" aria-label="Close menu"></button>${UI.menu(menu, name, menuId)}` : ""}</span>`;
   };
-  UI.tipButton = ({ icon, label, danger = false, wide = false, go, tip = false }) =>
-    `<button class="more-btn tooltip-trigger${danger ? " danger" : ""}${wide ? " wide-only" : ""}${tip ? " show-tip" : ""}" aria-label="${label}" data-tip="${label}"${W.go(go)}>${UI.icon(icon)}</button>`;
+  UI.tipButton = ({ icon, label, danger = false, wide = false, go, tip = false, name = "" }) =>
+    `<button class="more-btn tooltip-trigger${danger ? " danger" : ""}${wide ? " wide-only" : ""}${tip ? " show-tip" : ""}" aria-label="${name ? `${label} ${name}` : label}" data-tip="${label}"${W.go(go)}>${UI.icon(icon)}</button>`;
   UI.check = (label, { checked = false, indeterminate = false, go, tile = false, text = "", attrs = "" } = {}) =>
     `<label class="item-check${tile ? " tile-check-target" : ""}${text ? " with-text" : ""}"><input type="checkbox"${tile ? ' class="tile-check"' : ""}${text ? "" : ` aria-label="${label}"`}${checked ? " checked" : ""}${indeterminate ? " data-indeterminate" : ""}${W.go(go)}${attrs ? ` ${attrs}` : ""}>${text}</label>`;
 
   UI.commands = {
     file: [
-      { icon: "download", label: "Download", go: "download" },
+      { icon: "download", label: "Download", go: "download", atRest: true },
       { icon: "share", label: "Share", go: "share" },
       { icon: "move", label: "Move to…", go: "move", write: true, wide: true },
       { icon: "rename", label: "Rename", go: "rename-ok", write: true, wide: true },
@@ -215,7 +215,8 @@
     ],
   };
   const allowed = (kind, readOnly) => UI.commands[kind].filter((command) => !(readOnly && command.write));
-  const inlineAllowed = (kind, readOnly) => allowed(kind, readOnly).filter((command) => command.inline !== false);
+  const inlineAllowed = (kind, readOnly) => allowed(kind, readOnly).filter((command) => command.inline !== false && !command.atRest);
+  const atRestAllowed = (kind, readOnly) => allowed(kind, readOnly).filter((command) => command.atRest);
   UI.commandMenu = (kind, readOnly = false) => {
     const list = allowed(kind, readOnly);
     const safe = list.filter((command) => !command.danger);
@@ -223,15 +224,9 @@
     return [...safe, ...(danger.length && safe.length ? ["-"] : []), ...danger];
   };
   UI.rowCommands = (name, kind, { readOnly = false, tip, menu = "menu-narrow", open = false, menuItems = null } = {}) =>
-    `<div class="row-act-bar"><div class="row-act-icons" role="group" aria-label="Quick actions for ${name}">${inlineAllowed(kind, readOnly).map((command) => UI.tipButton({ ...command, tip: tip === command.label })).join("")}</div><span class="row-more-btn">${UI.moreButton(name, menu, open ? (menuItems || UI.commandMenu(kind, readOnly)) : null)}</span></div>`;
+    `<div class="row-act-bar"><div class="row-act-icons" role="group" aria-label="Quick actions for ${name}">${inlineAllowed(kind, readOnly).map((command) => UI.tipButton({ ...command, tip: tip === command.label })).join("")}</div>${atRestAllowed(kind, readOnly).map((command) => `<span class="row-download">${UI.tipButton({ ...command, name, tip: tip === command.label })}</span>`).join("")}<span class="row-more-btn">${UI.moreButton(name, menu, open ? (menuItems || UI.commandMenu(kind, readOnly)) : null)}</span></div>`;
 
-  UI.pill = (pill, interactive = true) => {
-    const inner = `${pill.icon ? UI.icon(pill.icon) : ""}<span class="status-pill-text">${pill.text}</span>`;
-    if (!interactive) return `<span class="network-pill">${pill.text}</span>`;
-    const cls = `status-pill${pill.tone ? ` ${pill.tone}` : ""}`;
-    return pill.go ? `<button class="${cls}" title="${pill.text}"${W.go(pill.go)}>${inner}</button>` : `<span class="${cls}">${inner}</span>`;
-  };
-  UI.header = ({ pills = [{ text: "Testnet" }], search: hasSearch = true, drive = true, ask: hasAsk = true, askOpen = false, theme: hasTheme = true, extra = "", navOpen = false, query = "", searchOpen = Boolean(query) } = {}) => {
+  UI.header = ({ pills = null, search: hasSearch = true, drive = true, ask: hasAsk = true, askOpen = false, theme: hasTheme = true, extra = "", navOpen = false, query = "", searchOpen = Boolean(query) } = {}) => {
     const dark = W.dark();
     const navToggle = drive ? `<button class="nav-toggle" aria-label="Navigation" aria-expanded="${navOpen}" aria-controls="places"${W.go(navOpen ? "phone-list" : "phone-menu")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>` : "";
     const box = hasSearch ? `<div class="searchbox"><svg class="searchbox-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 105.2 11.7L20 19.5M16.2 15.7A7 7 0 0011 4"/></svg><input type="search" placeholder="Search your drive" aria-label="Search your drive" value="${query}"></div>` : "";
@@ -239,7 +234,8 @@
     const ask = hasAsk ? `<button class="btn small ghost ask-btn" aria-label="Ask the assistant" title="Ask about 0G Drive" aria-expanded="${askOpen}"${askOpen ? ' aria-controls="ask-panel"' : ""}>${svg(askPath)}<span class="label">Ask</span></button>` : "";
     const themeToggle = hasTheme ? `<button class="btn small ghost icon-only theme-switch" aria-label="${dark ? "Switch to light theme" : "Switch to dark theme"}" title="${dark ? "Light theme" : "Dark theme"}">${W.icon(dark ? "sun" : "moon")}</button>` : "";
     const close = hasSearch ? `<button class="btn small ghost icon-only search-close-btn" aria-label="Close search" title="Close search"${W.go("phone-list")}>${W.icon("close")}</button>` : "";
-    const right = `<div class="status-pills">${pills.map((pill) => UI.pill(pill, drive)).join("")}${extra}${themeToggle}${ask}</div>${searchOpener}${searchOpen ? close : ""}`;
+    const shownPills = pills ?? (drive ? UI.accountPills() : [UI.testnetPill]);
+    const right = `<div class="status-pills">${shownPills.map((pill) => UI.pill(pill, drive)).join("")}${extra}${themeToggle}${ask}</div>${searchOpener}${searchOpen ? close : ""}`;
     return `<header class="header${searchOpen ? " is-searching" : ""}"><div class="brand">${navToggle}${W.logo()}<span class="brand-name">Drive</span></div>${box}${right}</header>`;
   };
 
@@ -562,6 +558,8 @@
 
   UI.dialog = (inner, label, className = "modal") => `<div class="modal-backdrop"><div class="${className}" role="dialog" aria-modal="true" aria-label="${label}">${/\bpreview-modal\b/.test(className) ? "" : UI.sheetGrab}${inner}</div></div>`;
 
+  UI.shareCreate = ({ ends, choice, labelId = "expires-label" }) =>
+    `<div class="banner warn">${W.icon("alert")}<span>Anyone with this link can download the file.</span></div><p class="small-print share-promise">The key is part of the link itself and never reaches a server.</p><div class="field-row"><span class="field-label sr-only" id="${labelId}">Expires</span>${choice(labelId)}<small>Expires on ${ends}. This cannot be changed after the link is created.</small></div><p class="small-print">Your account pays for downloads made through this link.</p>`;
   UI.page = ({ header = {}, notice = "", sidebar = {}, bar = {}, body = "", assist = "", overlay = "", suggest = "", bottom = "", classes = "", announce = "" } = {}) => {
     const withAsk = Boolean(assist);
     const cls = ["workspace-panes", classes, withAsk ? "has-assistant" : "", suggest ? "has-suggestions" : ""].filter(Boolean).join(" ");

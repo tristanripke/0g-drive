@@ -346,7 +346,7 @@
   .logo-mark { height: var(--logo-h-phone); }
   .action-bar :is(.crumb-far, .crumb-near) { display: none; }
   .action-bar .crumb-more { display: contents; }
-  .header:has(.status-pill.warn) .brand-name { display: none; }
+  .header:has(.status-pill:is(.warn, .danger)) .brand-name { display: none; }
   .app:not(.standalone-view) { background: var(--phone-surface); }
   .app, .boot-splash {
     --fs-xs: 14px;
@@ -395,7 +395,8 @@
   .brand-name { display: none; }
 }
 @media (max-width: 360px) {
-  .app { --sheet-pad-x: var(--sheet-pad-x-narrow); }
+  .app { --sheet-pad-x: var(--sheet-pad-x-narrow); --state-pill-pad: var(--state-pill-pad-narrow); --state-pill-gap: var(--gap-tight); --logo-h-phone: var(--logo-h-narrow); }
+  .workspace-panes > .header, .workspace-panes > .header :is(.brand, .status-pills) { gap: var(--gap-tight); }
 }
 
 .sidebar.open.is-settled,
